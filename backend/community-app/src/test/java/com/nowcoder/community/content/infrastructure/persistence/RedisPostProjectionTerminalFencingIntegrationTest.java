@@ -1,5 +1,6 @@
 package com.nowcoder.community.content.infrastructure.persistence;
 
+import com.nowcoder.community.support.SharedRedisContainer;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.nowcoder.community.common.json.JacksonJsonCodec;
 import com.nowcoder.community.content.application.FeedCursorCodec;
@@ -14,10 +15,6 @@ import io.lettuce.core.cluster.SlotHash;
 import org.junit.jupiter.api.Test;
 import org.springframework.data.redis.connection.lettuce.LettuceConnectionFactory;
 import org.springframework.data.redis.core.StringRedisTemplate;
-import org.testcontainers.containers.GenericContainer;
-import org.testcontainers.junit.jupiter.Container;
-import org.testcontainers.junit.jupiter.Testcontainers;
-import org.testcontainers.utility.DockerImageName;
 
 import java.util.Date;
 import java.util.List;
@@ -29,16 +26,10 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.when;
 
-@Testcontainers
 class RedisPostProjectionTerminalFencingIntegrationTest {
 
-    private static final int REDIS_PORT = 6379;
     private static final long TERMINAL_FENCE_TTL_SECONDS = TimeUnit.DAYS.toSeconds(7);
     private static final long TERMINAL_FENCE_TTL_TOLERANCE_SECONDS = 10L;
-
-    @Container
-    private static final GenericContainer<?> REDIS = new GenericContainer<>(DockerImageName.parse("redis:7-alpine"))
-            .withExposedPorts(REDIS_PORT);
 
     @Test
     void terminalSinkFencesShouldDefeatExpiredCurrentWriterInEitherOrdering() {
@@ -487,18 +478,11 @@ class RedisPostProjectionTerminalFencingIntegrationTest {
     }
 
     private static LettuceConnectionFactory connectionFactory() {
-        LettuceConnectionFactory connectionFactory = new LettuceConnectionFactory(
-                REDIS.getHost(),
-                REDIS.getMappedPort(REDIS_PORT)
-        );
-        connectionFactory.afterPropertiesSet();
-        return connectionFactory;
+        return SharedRedisContainer.connectionFactory();
     }
 
     private static StringRedisTemplate redisTemplate(LettuceConnectionFactory connectionFactory) {
-        StringRedisTemplate redisTemplate = new StringRedisTemplate(connectionFactory);
-        redisTemplate.afterPropertiesSet();
-        return redisTemplate;
+        return SharedRedisContainer.template(connectionFactory, RedisPostProjectionTerminalFencingIntegrationTest.class);
     }
 
     private static Category category(UUID id) {

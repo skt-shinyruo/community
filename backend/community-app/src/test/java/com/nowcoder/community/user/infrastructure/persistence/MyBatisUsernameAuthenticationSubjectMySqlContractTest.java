@@ -7,6 +7,7 @@ import com.nowcoder.community.user.domain.service.PasswordPolicyDomainService;
 import com.nowcoder.community.user.domain.service.UserCredentialDomainService;
 import com.nowcoder.community.user.domain.service.UsernamePolicyDomainService;
 import com.nowcoder.community.user.infrastructure.persistence.mapper.UserMapper;
+import com.nowcoder.community.testsupport.SharedMySqlContainer;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.mybatis.spring.annotation.MapperScan;
@@ -19,9 +20,6 @@ import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.security.crypto.bcrypt.BCryptPasswordEncoder;
 import org.springframework.test.context.DynamicPropertyRegistry;
 import org.springframework.test.context.DynamicPropertySource;
-import org.testcontainers.containers.MySQLContainer;
-import org.testcontainers.junit.jupiter.Container;
-import org.testcontainers.junit.jupiter.Testcontainers;
 
 import java.util.List;
 
@@ -34,15 +32,10 @@ import static org.assertj.core.api.Assertions.assertThat;
                 "mybatis.mapper-locations=classpath:mapper/user_mapper.xml"
         }
 )
-@Testcontainers
 class MyBatisUsernameAuthenticationSubjectMySqlContractTest {
 
-    @Container
-    private static final MySQLContainer<?> MYSQL = new MySQLContainer<>("mysql:8.0")
-            .withDatabaseName("community_subject_contract")
-            .withUsername("community")
-            .withPassword("communitypass")
-            .withCommand("--character-set-server=utf8mb4", "--collation-server=utf8mb4_unicode_ci");
+    private static final SharedMySqlContainer.Database DATABASE =
+            SharedMySqlContainer.schema("community_subject_contract");
 
     @Autowired
     private UsernameAuthenticationSubjectPort subjectPort;
@@ -55,9 +48,9 @@ class MyBatisUsernameAuthenticationSubjectMySqlContractTest {
 
     @DynamicPropertySource
     static void mysqlProperties(DynamicPropertyRegistry registry) {
-        registry.add("spring.datasource.url", MYSQL::getJdbcUrl);
-        registry.add("spring.datasource.username", MYSQL::getUsername);
-        registry.add("spring.datasource.password", MYSQL::getPassword);
+        registry.add("spring.datasource.url", DATABASE::jdbcUrl);
+        registry.add("spring.datasource.username", DATABASE::username);
+        registry.add("spring.datasource.password", DATABASE::password);
         registry.add("spring.datasource.driver-class-name", () -> "com.mysql.cj.jdbc.Driver");
     }
 

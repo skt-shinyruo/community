@@ -17,6 +17,9 @@ jobs:
   backend:
     name: Backend reactor
     runs-on: ubuntu-latest
+    env:
+      # Reuse one container per image across Maven module test JVMs.
+      TESTCONTAINERS_REUSE_ENABLE: "true"
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-java@v4
@@ -24,9 +27,12 @@ jobs:
           distribution: temurin
           java-version: "17"
           cache: maven
-      - name: Run every backend unit and integration test
+      - name: Run backend reactor once (unit, integration, ArchUnit)
         working-directory: backend
         run: mvn verify
+      - name: Remove reusable test containers
+        if: always()
+        run: docker ps -aq --filter label=org.testcontainers=true | xargs -r docker rm -f
 
   frontend:
     name: Frontend unit tests and build

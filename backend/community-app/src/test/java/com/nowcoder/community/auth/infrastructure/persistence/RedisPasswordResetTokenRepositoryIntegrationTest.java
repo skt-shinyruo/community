@@ -1,13 +1,10 @@
 package com.nowcoder.community.auth.infrastructure.persistence;
 
+import com.nowcoder.community.support.SharedRedisContainer;
 import com.nowcoder.community.auth.domain.repository.PasswordResetTokenRepository;
 import org.junit.jupiter.api.Test;
 import org.springframework.data.redis.connection.lettuce.LettuceConnectionFactory;
 import org.springframework.data.redis.core.StringRedisTemplate;
-import org.testcontainers.containers.GenericContainer;
-import org.testcontainers.junit.jupiter.Container;
-import org.testcontainers.junit.jupiter.Testcontainers;
-import org.testcontainers.utility.DockerImageName;
 
 import java.time.Clock;
 import java.time.Duration;
@@ -17,15 +14,9 @@ import java.util.UUID;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
-@Testcontainers
 class RedisPasswordResetTokenRepositoryIntegrationTest {
 
-    private static final int REDIS_PORT = 6379;
     private static final UUID USER_ID = UUID.fromString("00000000-0000-7000-8000-000000000042");
-
-    @Container
-    private static final GenericContainer<?> REDIS = new GenericContainer<>(DockerImageName.parse("redis:7-alpine"))
-            .withExposedPorts(REDIS_PORT);
 
     @Test
     void leasesShouldFenceCompetingConfirmationsAndGenerationMarkerShouldSpareNewTokens() {
@@ -112,17 +103,10 @@ class RedisPasswordResetTokenRepositoryIntegrationTest {
     }
 
     private static LettuceConnectionFactory connectionFactory() {
-        LettuceConnectionFactory factory = new LettuceConnectionFactory(
-                REDIS.getHost(),
-                REDIS.getMappedPort(REDIS_PORT)
-        );
-        factory.afterPropertiesSet();
-        return factory;
+        return SharedRedisContainer.connectionFactory();
     }
 
     private static StringRedisTemplate redisTemplate(LettuceConnectionFactory connectionFactory) {
-        StringRedisTemplate template = new StringRedisTemplate(connectionFactory);
-        template.afterPropertiesSet();
-        return template;
+        return SharedRedisContainer.template(connectionFactory, RedisPasswordResetTokenRepositoryIntegrationTest.class);
     }
 }

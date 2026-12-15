@@ -1,5 +1,6 @@
 package com.nowcoder.community.content.infrastructure.persistence;
 
+import com.nowcoder.community.support.SharedRedisContainer;
 import com.nowcoder.community.content.application.HotFeedProjectionGuard;
 import com.nowcoder.community.content.application.PostProjectionVersionLane;
 import io.lettuce.core.cluster.SlotHash;
@@ -7,10 +8,6 @@ import org.junit.jupiter.api.Test;
 import org.springframework.data.redis.connection.lettuce.LettuceConnectionFactory;
 import org.springframework.data.redis.core.StringRedisTemplate;
 import org.springframework.data.redis.core.script.RedisScript;
-import org.testcontainers.containers.GenericContainer;
-import org.testcontainers.junit.jupiter.Container;
-import org.testcontainers.junit.jupiter.Testcontainers;
-import org.testcontainers.utility.DockerImageName;
 
 import java.lang.reflect.Field;
 import java.util.List;
@@ -28,14 +25,7 @@ import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 
-@Testcontainers
 class RedisHotFeedProjectionGuardTest {
-
-    private static final int REDIS_PORT = 6379;
-
-    @Container
-    private static final GenericContainer<?> REDIS = new GenericContainer<>(DockerImageName.parse("redis:7-alpine"))
-            .withExposedPorts(REDIS_PORT);
 
     @Test
     void tryBeginShouldAcquirePerPostLockWithAtomicScript() {
@@ -208,10 +198,8 @@ class RedisHotFeedProjectionGuardTest {
 
     @Test
     void terminalDeletionShouldDominateEveryOrdinaryVersionInRealRedis() {
-        LettuceConnectionFactory connectionFactory = new LettuceConnectionFactory(REDIS.getHost(), REDIS.getMappedPort(REDIS_PORT));
-        connectionFactory.afterPropertiesSet();
-        StringRedisTemplate redisTemplate = new StringRedisTemplate(connectionFactory);
-        redisTemplate.afterPropertiesSet();
+        LettuceConnectionFactory connectionFactory = SharedRedisContainer.connectionFactory();
+        StringRedisTemplate redisTemplate = SharedRedisContainer.template(connectionFactory, RedisHotFeedProjectionGuardTest.class);
         UUID postId = UUID.randomUUID();
         RedisHotFeedProjectionGuard guard = new RedisHotFeedProjectionGuard(redisTemplate);
         try {
@@ -250,13 +238,8 @@ class RedisHotFeedProjectionGuardTest {
 
     @Test
     void socialClockRollbackShouldNotSuppressCurrentFactRecomputationInRealRedis() {
-        LettuceConnectionFactory connectionFactory = new LettuceConnectionFactory(
-                REDIS.getHost(),
-                REDIS.getMappedPort(REDIS_PORT)
-        );
-        connectionFactory.afterPropertiesSet();
-        StringRedisTemplate redisTemplate = new StringRedisTemplate(connectionFactory);
-        redisTemplate.afterPropertiesSet();
+        LettuceConnectionFactory connectionFactory = SharedRedisContainer.connectionFactory();
+        StringRedisTemplate redisTemplate = SharedRedisContainer.template(connectionFactory, RedisHotFeedProjectionGuardTest.class);
         UUID postId = UUID.randomUUID();
         RedisHotFeedProjectionGuard guard = new RedisHotFeedProjectionGuard(redisTemplate);
         try {
@@ -287,10 +270,8 @@ class RedisHotFeedProjectionGuardTest {
 
     @Test
     void abortAndUnownedCommitShouldNeverCreateTerminalStateInRealRedis() {
-        LettuceConnectionFactory connectionFactory = new LettuceConnectionFactory(REDIS.getHost(), REDIS.getMappedPort(REDIS_PORT));
-        connectionFactory.afterPropertiesSet();
-        StringRedisTemplate redisTemplate = new StringRedisTemplate(connectionFactory);
-        redisTemplate.afterPropertiesSet();
+        LettuceConnectionFactory connectionFactory = SharedRedisContainer.connectionFactory();
+        StringRedisTemplate redisTemplate = SharedRedisContainer.template(connectionFactory, RedisHotFeedProjectionGuardTest.class);
         UUID postId = UUID.randomUUID();
         RedisHotFeedProjectionGuard guard = new RedisHotFeedProjectionGuard(redisTemplate);
         try {

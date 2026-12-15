@@ -1,14 +1,15 @@
 import { expect, test } from '../fixtures/test'
 import { accounts } from '../fixtures/accounts'
-import { loginViaUi } from '../fixtures/auth'
+import { authStatePath } from '../fixtures/auth'
 import { gotoHash } from '../fixtures/helpers'
 import { runId } from '../fixtures/test-data'
 
 const focusedConversationId = `${accounts.aaa.userId}_${accounts.bbb.userId}`
 
+test.use({ storageState: authStatePath('bbb'), authAccount: 'bbb' })
+
 test.describe('IM product flow @regression', () => {
   test('authenticated user can load the cursor conversation inbox @regression', async ({ page }) => {
-    await loginViaUi(page, accounts.bbb)
     const responsePromise = page.waitForResponse((response) => {
       const url = new URL(response.url())
       return response.request().method() === 'GET'
@@ -32,7 +33,6 @@ test.describe('IM product flow @regression', () => {
   })
 
   test('focused conversation thread keeps send states and history order through the realtime link @smoke @regression', async ({ page }) => {
-    await loginViaUi(page, accounts.bbb)
     await gotoHash(page, `/messages/${focusedConversationId}`)
 
     // 视图复用 /api/im/sessions + ticket 与现有 realtime client，等待实时链路认证完成。

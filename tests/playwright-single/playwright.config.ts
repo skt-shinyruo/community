@@ -11,6 +11,7 @@ const visualDesktop = {
 
 export default defineConfig({
   testDir: './tests',
+  globalSetup: './fixtures/global-setup.ts',
   timeout: 60_000,
   expect: {
     timeout: 15_000

@@ -10,6 +10,7 @@ import com.nowcoder.community.drive.infrastructure.persistence.MyBatisDriveEntry
 import com.nowcoder.community.drive.infrastructure.persistence.MyBatisDriveSpaceRepository;
 import com.nowcoder.community.drive.infrastructure.persistence.mapper.DriveEntryMapper;
 import com.nowcoder.community.drive.infrastructure.persistence.mapper.DriveSpaceMapper;
+import com.nowcoder.community.testsupport.SharedMySqlContainer;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.mybatis.spring.annotation.MapperScan;
@@ -22,9 +23,6 @@ import org.springframework.context.annotation.Import;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.test.context.DynamicPropertyRegistry;
 import org.springframework.test.context.DynamicPropertySource;
-import org.testcontainers.containers.MySQLContainer;
-import org.testcontainers.junit.jupiter.Container;
-import org.testcontainers.junit.jupiter.Testcontainers;
 
 import java.time.Clock;
 import java.time.Instant;
@@ -42,7 +40,6 @@ import java.util.concurrent.atomic.AtomicInteger;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.Mockito.mock;
 
-@Testcontainers(disabledWithoutDocker = false)
 @SpringBootTest(
         classes = DriveSpaceConcurrentCreateMySqlTest.TestApplication.class,
         properties = "spring.sql.init.mode=never"
@@ -50,18 +47,14 @@ import static org.mockito.Mockito.mock;
 class DriveSpaceConcurrentCreateMySqlTest {
 
     private static final UUID USER_ID = UUID.fromString("00000000-0000-7000-8000-000000000218");
-
-    @Container
-    private static final MySQLContainer<?> MYSQL = new MySQLContainer<>("mysql:8.0")
-            .withDatabaseName("community_drive_space")
-            .withUsername("community")
-            .withPassword("communitypass");
+    private static final SharedMySqlContainer.Database DATABASE =
+            SharedMySqlContainer.schema("community_drive_space");
 
     @DynamicPropertySource
     static void mysqlProperties(DynamicPropertyRegistry registry) {
-        registry.add("spring.datasource.url", MYSQL::getJdbcUrl);
-        registry.add("spring.datasource.username", MYSQL::getUsername);
-        registry.add("spring.datasource.password", MYSQL::getPassword);
+        registry.add("spring.datasource.url", DATABASE::jdbcUrl);
+        registry.add("spring.datasource.username", DATABASE::username);
+        registry.add("spring.datasource.password", DATABASE::password);
         registry.add("spring.datasource.driver-class-name", () -> "com.mysql.cj.jdbc.Driver");
     }
 

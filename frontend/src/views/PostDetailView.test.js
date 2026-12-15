@@ -1,5 +1,3 @@
-// @vitest-environment jsdom
-
 import { defineComponent, nextTick, reactive } from 'vue'
 import { createPinia, setActivePinia } from 'pinia'
 import { flushPromises, mount } from '@vue/test-utils'

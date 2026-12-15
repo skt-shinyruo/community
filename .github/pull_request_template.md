@@ -15,5 +15,4 @@
 
 ## Verification
 
-- [ ] `mvn -pl community-app -am -DskipTests install && mvn -pl community-app -Dtest='*ArchTest' test`
-- [ ] `mvn -pl community-app -am test`
+- [ ] `cd backend && mvn verify`（单次 reactor 同时执行单元、集成、Failsafe 与 ArchUnit 守卫）

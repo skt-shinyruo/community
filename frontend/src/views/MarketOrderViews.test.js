@@ -1,5 +1,3 @@
-// @vitest-environment jsdom
-
 import { nextTick } from 'vue'
 import { flushPromises, mount } from '@vue/test-utils'
 import { beforeEach, describe, expect, it, vi } from 'vitest'

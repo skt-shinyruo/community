@@ -4,6 +4,7 @@ import com.nowcoder.community.common.id.BinaryUuidCodec;
 import com.nowcoder.community.common.outbox.JdbcOutboxEventStore;
 import com.nowcoder.community.common.outbox.OutboxEventStatus;
 import com.nowcoder.community.common.outbox.OutboxLease;
+import com.nowcoder.community.testsupport.SharedMySqlContainer;
 import com.nowcoder.community.im.common.command.SendPrivateTextCommand;
 import com.nowcoder.community.im.common.command.SendRoomTextCommand;
 import com.nowcoder.community.im.common.policy.PrivateMessagePolicyDecision;
@@ -33,14 +34,10 @@ import org.springframework.jdbc.datasource.init.ScriptUtils;
 import org.springframework.test.context.ActiveProfiles;
 import org.springframework.test.context.DynamicPropertyRegistry;
 import org.springframework.test.context.DynamicPropertySource;
-import org.testcontainers.junit.jupiter.Container;
-import org.testcontainers.junit.jupiter.Testcontainers;
-import org.testcontainers.mysql.MySQLContainer;
 
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Path;
 import java.sql.Connection;
-import java.sql.DriverManager;
 import java.sql.SQLException;
 import java.sql.Timestamp;
 import java.time.Instant;
@@ -56,14 +53,10 @@ import static org.mockito.Mockito.when;
         "spring.sql.init.mode=never"
 })
 @ActiveProfiles("test")
-@Testcontainers
 class ImCoreMySqlCurrentSchemaRepositoryContractTest {
 
-    @Container
-    private static final MySQLContainer MYSQL = new MySQLContainer("mysql:8.0")
-            .withDatabaseName("im_core")
-            .withUsername("im_core")
-            .withPassword("imcorepass");
+    private static final SharedMySqlContainer.Database DATABASE =
+            SharedMySqlContainer.schema("im_core");
 
     private static boolean schemaInstalled;
 
@@ -109,8 +102,8 @@ class ImCoreMySqlCurrentSchemaRepositoryContractTest {
     @DynamicPropertySource
     static void mysqlProperties(DynamicPropertyRegistry registry) {
         registry.add("spring.datasource.url", ImCoreMySqlCurrentSchemaRepositoryContractTest::currentSchemaJdbcUrl);
-        registry.add("spring.datasource.username", MYSQL::getUsername);
-        registry.add("spring.datasource.password", MYSQL::getPassword);
+        registry.add("spring.datasource.username", DATABASE::username);
+        registry.add("spring.datasource.password", DATABASE::password);
         registry.add("spring.datasource.driver-class-name", () -> "com.mysql.cj.jdbc.Driver");
     }
 
@@ -119,8 +112,7 @@ class ImCoreMySqlCurrentSchemaRepositoryContractTest {
             Path currentSchema = Path.of(
                     "..", "..", "..", "deploy", "database", "business", "001_schema.sql")
                     .toAbsolutePath().normalize();
-            try (Connection connection = DriverManager.getConnection(
-                    MYSQL.getJdbcUrl(), "root", MYSQL.getPassword())) {
+            try (Connection connection = DATABASE.rootConnection()) {
                 ScriptUtils.executeSqlScript(
                         connection,
                         new EncodedResource(new FileSystemResource(currentSchema), StandardCharsets.UTF_8)
@@ -130,7 +122,7 @@ class ImCoreMySqlCurrentSchemaRepositoryContractTest {
             }
             schemaInstalled = true;
         }
-        return MYSQL.getJdbcUrl();
+        return DATABASE.jdbcUrl();
     }
 
     @BeforeEach

@@ -1,8 +1,10 @@
 import { expect, test } from '../fixtures/test'
 import { accounts } from '../fixtures/accounts'
-import { loginViaUi } from '../fixtures/auth'
+import { authStatePath, useAccount } from '../fixtures/auth'
 import { gotoHash } from '../fixtures/helpers'
 import { data } from '../fixtures/test-data'
+
+test.use({ storageState: authStatePath('aaa'), authAccount: 'aaa' })
 
 test.describe.serial('market product flow @regression', () => {
   test('seller publishes, buyer orders, and seller manages inventory @regression', async ({ page }) => {
@@ -10,7 +12,6 @@ test.describe.serial('market product flow @regression', () => {
     let orderUrl = ''
 
     await test.step('seller publishes a listing', async () => {
-      await loginViaUi(page, accounts.aaa)
       await gotoHash(page, '/market/publish')
       await page.getByRole('textbox', { name: '标题' }).fill(data.virtualListingTitle)
       await page.getByRole('textbox', { name: '描述' }).fill(data.virtualListingDescription)
@@ -27,7 +28,7 @@ test.describe.serial('market product flow @regression', () => {
     })
 
     await test.step('buyer orders the listing', async () => {
-      await loginViaUi(page, accounts.bbb)
+      await useAccount(page, accounts.bbb)
       await page.goto(listingUrl)
       await page.getByRole('button', { name: '安全下单' }).click()
       await expect(page).toHaveURL(/#\/market\/orders\//)
@@ -54,7 +55,7 @@ test.describe.serial('market product flow @regression', () => {
     })
 
     await test.step('seller manages the order and inventory', async () => {
-      await loginViaUi(page, accounts.aaa)
+      await useAccount(page, accounts.aaa)
       await gotoHash(page, '/market/orders/selling')
       await expect(page.getByText(data.virtualListingTitle).first()).toBeVisible()
       await page.goto(orderUrl)

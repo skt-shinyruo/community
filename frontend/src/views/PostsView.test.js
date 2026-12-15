@@ -69,6 +69,7 @@ import FeedToolbar from '../components/posts/FeedToolbar.vue'
 import { batchPostSummaries, createPost, listBoardFeed, listGlobalFeed } from '../api/services/postService'
 import { searchPosts } from '../api/services/searchService'
 import { setLike } from '../api/services/socialService'
+import { formatTime, formatTimeAgo } from '../utils/time'
 import { usePostsFeed } from './posts/usePostsFeed'
 
 const ORDER_TABS = [
@@ -990,4 +991,213 @@ describe('PostsView', () => {
 
     expect(wrapper.get('.posts-muted-note').text()).toContain('已隐藏 1 条')
   })
+
+  it('loads the read-state snapshot once per identity while rendering and appending cards', async () => {
+    const readKey = 'community.read.posts.v1.7'
+    window.localStorage.setItem(readKey, JSON.stringify({ lastSeenAt: 1, items: {} }))
+    const firstPage = Array.from({ length: 12 }, (_, index) => ({
+      id: `post-${index}`,
+      title: `card ${index}`,
+      userId: 'user-1',
+      createTime: new Date(3_000 + index).toISOString(),
+      lastActivityTime: new Date(3_000 + index).toISOString()
+    }))
+    const secondPage = Array.from({ length: 8 }, (_, index) => ({
+      id: `post-next-${index}`,
+      title: `next card ${index}`,
+      userId: 'user-1',
+      createTime: new Date(3_100 + index).toISOString(),
+      lastActivityTime: new Date(3_100 + index).toISOString()
+    }))
+    mockFeedPages([
+      { items: firstPage, nextCursor: 'cursor-2' },
+      { items: secondPage }
+    ])
+
+    const getItemSpy = vi.spyOn(Storage.prototype, 'getItem')
+    try {
+      const wrapper = mountView()
+      await flushPromises()
+      expect(wrapper.findAll('.posts-card')).toHaveLength(12)
+      await wrapper.get('.posts-feed-list').trigger('scroll')
+      await wrapper.vm.loadMore()
+      await flushPromises()
+      expect(wrapper.findAll('.posts-card')).toHaveLength(20)
+
+      const readSnapshotReads = getItemSpy.mock.calls.filter(([key]) => String(key).startsWith('community.read.posts.v1'))
+      expect(readSnapshotReads).toHaveLength(1)
+    } finally {
+      getItemSpy.mockRestore()
+    }
+  })
+
+  it('clears the current card unread marker immediately after opening the post', async () => {
+    window.localStorage.setItem('community.read.posts.v1.7', JSON.stringify({ lastSeenAt: 1000, items: {} }))
+    vi.mocked(listGlobalFeed).mockResolvedValueOnce({
+      data: {
+        items: [{
+          id: 'post-unread',
+          title: 'unread discussion',
+          userId: 'user-1',
+          createTime: new Date(2000).toISOString(),
+          lastActivityTime: new Date(2000).toISOString()
+        }],
+        nextCursor: '',
+        rankVersion: 'rank-v1'
+      },
+      traceId: 'trace-unread'
+    })
+
+    const wrapper = mountView()
+    await flushPromises()
+    expect(wrapper.get('.posts-card').classes()).toContain('posts-card--unread')
+    expect(wrapper.get('.posts-card-unread').text()).toBe('未读')
+
+    await wrapper.get('.posts-card').trigger('click')
+    await nextTick()
+
+    expect(routerState.push).toHaveBeenCalledWith({ name: 'postDetail', params: { postId: 'post-unread' } })
+    expect(wrapper.get('.posts-card').classes()).not.toContain('posts-card--unread')
+    expect(wrapper.find('.posts-card-unread').exists()).toBe(false)
+  })
+
+  it('reloads the snapshot per identity and keeps each account unread state isolated', async () => {
+    window.localStorage.setItem('community.read.posts.v1.7', JSON.stringify({ lastSeenAt: 1000, items: {} }))
+    window.localStorage.setItem('community.read.posts.v1.8', JSON.stringify({
+      lastSeenAt: 1000,
+      items: { 'post-1': 5000 }
+    }))
+    vi.mocked(listGlobalFeed)
+      .mockResolvedValueOnce({
+        data: {
+          items: [
+            { id: 'post-1', title: 'first account view', userId: 'user-1', lastActivityTime: new Date(3000).toISOString() },
+            { id: 'post-2', title: 'second unread', userId: 'user-1', lastActivityTime: new Date(4000).toISOString() }
+          ],
+          nextCursor: '',
+          rankVersion: 'rank-v1'
+        },
+        traceId: 'trace-a'
+      })
+      .mockResolvedValueOnce({
+        data: {
+          items: [
+            { id: 'post-1', title: 'second account view', userId: 'user-1', lastActivityTime: new Date(3000).toISOString() },
+            { id: 'post-2', title: 'still unread for b', userId: 'user-1', lastActivityTime: new Date(4000).toISOString() }
+          ],
+          nextCursor: '',
+          rankVersion: 'rank-v1'
+        },
+        traceId: 'trace-b'
+      })
+
+    const wrapper = mountView()
+    await flushPromises()
+    expect(wrapper.findAll('.posts-card--unread')).toHaveLength(2)
+
+    useAuthStore().installSession({
+      accessToken: 'token-b',
+      me: { userId: 8, username: 'bbb', headerUrl: '', authorities: [] }
+    })
+    await vi.waitFor(() => expect(listGlobalFeed).toHaveBeenCalledTimes(2))
+    await flushPromises()
+
+    const cards = wrapper.findAll('.posts-card')
+    expect(cards[0].classes()).not.toContain('posts-card--unread')
+    expect(cards[1].classes()).toContain('posts-card--unread')
+  })
+
+  it('refreshes unread markers and last-seen divider from cross-tab storage events', async () => {
+    const readKey = 'community.read.posts.v1.7'
+    window.localStorage.setItem(readKey, JSON.stringify({ lastSeenAt: 2500, items: {} }))
+    vi.mocked(listGlobalFeed).mockResolvedValueOnce({
+      data: {
+        items: [
+          { id: 'post-1', title: 'newest', userId: 'user-1', lastActivityTime: new Date(4000).toISOString() },
+          { id: 'post-2', title: 'seen boundary', userId: 'user-1', lastActivityTime: new Date(2500).toISOString() },
+          { id: 'post-3', title: 'old', userId: 'user-1', lastActivityTime: new Date(500).toISOString() }
+        ],
+        nextCursor: '',
+        rankVersion: 'rank-v1'
+      },
+      traceId: 'trace-storage'
+    })
+
+    const wrapper = mountView()
+    await flushPromises()
+    expect(wrapper.vm.newSinceLastSeenCount).toBe(1)
+    expect(wrapper.get('.posts-card').classes()).toContain('posts-card--unread')
+    expect(wrapper.find('.posts-last-seen-divider').exists()).toBe(true)
+
+    const stored = JSON.parse(window.localStorage.getItem(readKey) || '{}')
+    const markedRead = {
+      ...stored,
+      items: { ...(stored.items || {}), 'post-1': 5000 }
+    }
+    const markedReadValue = JSON.stringify(markedRead)
+    window.localStorage.setItem(readKey, markedReadValue)
+    window.dispatchEvent(new StorageEvent('storage', { key: readKey, newValue: markedReadValue }))
+    await nextTick()
+
+    expect(wrapper.get('.posts-card').classes()).not.toContain('posts-card--unread')
+    expect(wrapper.find('.posts-last-seen-divider').exists()).toBe(true)
+    expect(wrapper.vm.newSinceLastSeenCount).toBe(1)
+
+    const advanced = { ...markedRead, lastSeenAt: 4500 }
+    const advancedValue = JSON.stringify(advanced)
+    window.localStorage.setItem(readKey, advancedValue)
+    window.dispatchEvent(new StorageEvent('storage', { key: readKey, newValue: advancedValue }))
+    await nextTick()
+
+    expect(wrapper.vm.newSinceLastSeenCount).toBe(0)
+    expect(wrapper.find('.posts-last-seen-divider').exists()).toBe(false)
+  })
+
+  it('derives card activity user, activity time and time copy from the snapshot model', async () => {
+    window.localStorage.setItem('community.read.posts.v1.7', JSON.stringify({ lastSeenAt: 2500, items: {} }))
+    const createTime = new Date(1000).toISOString()
+    const lastReplyTime = new Date(3000).toISOString()
+    vi.mocked(listGlobalFeed).mockResolvedValueOnce({
+      data: {
+        items: [{
+          id: 'post-derived',
+          title: 'derived card fields',
+          userId: 'user-author',
+          createTime,
+          lastReplyTime,
+          lastReplyUserId: 'user-replier',
+          lastReplyAuthor: { username: 'replier' }
+        }],
+        nextCursor: '',
+        rankVersion: 'rank-v1'
+      },
+      traceId: 'trace-derived'
+    })
+    const pinia = createPostsPinia()
+    usePostMetaCacheStore().ensureUserSummaries = vi.fn().mockResolvedValue({
+      'user-replier': { username: 'replier', headerUrl: '/replier.png' }
+    })
+    const wrapper = mount(PostsView, {
+      global: {
+        plugins: [pinia],
+        stubs: { FeedToolbar: true }
+      }
+    })
+    await flushPromises()
+    await new Promise((resolve) => setTimeout(resolve, 0))
+    await flushPromises()
+
+    const card = wrapper.vm.cards[0]
+    expect(card.unread).toBe(true)
+    expect(card.activityUserId).toBe('user-replier')
+    expect(card.activityUser).toEqual({ username: 'replier', headerUrl: '/replier.png' })
+    expect(card.activityTime).toBe(lastReplyTime)
+    expect(card.activityTimeText).toBe(formatTimeAgo(lastReplyTime))
+    expect(card.createdAtTitle).toBe(formatTime(createTime))
+    expect(card.createdAtText).toBe(formatTimeAgo(createTime))
+    expect(wrapper.get('.posts-card-activity-user').text()).toContain('replier')
+    expect(wrapper.get('.posts-card-activity-time').text()).toBe(card.activityTimeText)
+    expect(wrapper.get('.posts-card-meta').text()).toContain(`发布 ${card.createdAtText}`)
+  })
+
 })

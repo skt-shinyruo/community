@@ -62,7 +62,24 @@ class PostIntegrationEventPublisherTest {
         var inOrder = inOrder(assembler, eventPublisher);
         inOrder.verify(assembler).assemble(uuid(12));
         inOrder.verify(eventPublisher).publishPostUpdated(payload);
-        verify(readModelsAfterCommit).postUpdated(uuid(12), 7L);
+        verify(readModelsAfterCommit).postUpdated(uuid(12), null, null, 7L);
+    }
+
+    @Test
+    void publishPostUpdatedShouldCarryPreviousCategoryForMigrationInvalidation() {
+        ContentPostPayloadAssembler assembler = mock(ContentPostPayloadAssembler.class);
+        ContentEventPublisher eventPublisher = mock(ContentEventPublisher.class);
+        ContentReadModelsAfterCommit readModelsAfterCommit = mock(ContentReadModelsAfterCommit.class);
+        PostIntegrationEventPublisher publisher =
+                new PostIntegrationEventPublisher(assembler, eventPublisher, readModelsAfterCommit);
+        PostPayload payload = new PostPayload(
+                uuid(15), null, uuid(16), null, null, null, 0, 0, null, null, null, 0L, 9L, uuid(17));
+        when(assembler.assemble(uuid(15), uuid(17))).thenReturn(payload);
+
+        publisher.postUpdated(uuid(15), uuid(17));
+
+        verify(eventPublisher).publishPostUpdated(payload);
+        verify(readModelsAfterCommit).postUpdated(uuid(15), uuid(17), uuid(16), 9L);
     }
 
     @Test

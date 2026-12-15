@@ -38,13 +38,26 @@ public class ContentPostPayloadAssembler {
     }
 
     public PostPayload assemble(UUID postId) {
+        return assemble(postId, null);
+    }
+
+    public PostPayload assemble(UUID postId, UUID previousCategoryId) {
         DiscussPost post = postContentPort.getByIdAllowDeleted(postId);
         List<String> tags = tagContentPort.getTagsByPostIds(List.of(postId)).getOrDefault(postId, List.of());
         List<PostContentBlock> blocks = postContentBlockRepository.listByPostId(postId);
-        return assemble(post, tags, blocks);
+        return assemble(post, tags, blocks, previousCategoryId);
     }
 
     public PostPayload assemble(DiscussPost post, List<String> tags, List<PostContentBlock> blocks) {
+        return assemble(post, tags, blocks, null);
+    }
+
+    public PostPayload assemble(
+            DiscussPost post,
+            List<String> tags,
+            List<PostContentBlock> blocks,
+            UUID previousCategoryId
+    ) {
         if (post == null || post.getId() == null) {
             throw new IllegalArgumentException("post 为空或非法");
         }
@@ -61,7 +74,8 @@ public class ContentPostPayloadAssembler {
                 post.getUpdateTime() == null ? null : post.getUpdateTime().toInstant(),
                 post.getScore(),
                 post.getScoreVersion(),
-                post.getAggregateVersion()
+                post.getAggregateVersion(),
+                previousCategoryId
         );
     }
 }

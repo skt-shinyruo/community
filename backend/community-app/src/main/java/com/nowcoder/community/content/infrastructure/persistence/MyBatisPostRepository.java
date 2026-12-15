@@ -127,6 +127,7 @@ public class MyBatisPostRepository implements PostRepository {
         return new PostSnapshot(
                 post.getId(),
                 post.getUserId(),
+                post.getCategoryId(),
                 post.getType(),
                 post.getStatus(),
                 post.getCreateTime(),

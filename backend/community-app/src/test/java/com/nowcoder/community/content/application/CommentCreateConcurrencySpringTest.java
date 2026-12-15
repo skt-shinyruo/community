@@ -63,6 +63,7 @@ class CommentCreateConcurrencySpringTest {
     private static final UUID DIRECT_PARENT_ID = uuid(8705);
     private static final UUID DIRECT_PARENT_AUTHOR_ID = uuid(8706);
     private static final UUID CREATOR_ID = uuid(8707);
+    private static final UUID POST_BOARD_ID = uuid(8708);
 
     @Autowired
     private CommentApplicationService applicationService;
@@ -194,7 +195,7 @@ class CommentCreateConcurrencySpringTest {
             verify(postContentRepository).incrementActiveCommentCount(POST_ID, 1);
             verify(postCounterCache, never()).markDirty(any(UUID.class));
             verify(commentPageCache, never()).evictPost(any(UUID.class));
-            verify(postCacheAfterCommit).evict(POST_ID, 2L);
+            verify(postCacheAfterCommit).evictSummaryAndFeed(POST_ID, POST_BOARD_ID, 2L);
         });
 
         verify(postCounterCache).markDirty(POST_ID);
@@ -246,6 +247,7 @@ class CommentCreateConcurrencySpringTest {
         DiscussPost post = new DiscussPost();
         post.setId(POST_ID);
         post.setUserId(POST_AUTHOR_ID);
+        post.setCategoryId(POST_BOARD_ID);
         return post;
     }
 

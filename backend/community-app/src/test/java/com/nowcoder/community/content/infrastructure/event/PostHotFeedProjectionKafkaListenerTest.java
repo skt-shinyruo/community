@@ -59,7 +59,34 @@ class PostHotFeedProjectionKafkaListenerTest {
         assertThat(captor.getValue().sourceVersionLane()).isEqualTo(PostProjectionVersionLane.POST);
         assertThat(captor.getValue().postId()).isEqualTo(uuid(200));
         assertThat(captor.getValue().boardId()).isEqualTo(uuid(10));
+        assertThat(captor.getValue().previousBoardId()).isNull();
         assertThat(captor.getValue().terminalDeletion()).isFalse();
+        assertThat(captor.getValue().detailInvalidation()).isTrue();
+    }
+
+    @Test
+    void postUpdatedShouldMapPreviousCategoryForMigration() {
+        PostHotFeedProjectionApplicationService applicationService = mock(PostHotFeedProjectionApplicationService.class);
+        PostHotFeedProjectionKafkaListener listener = listener(applicationService);
+        PostPayload payload = new PostPayload(
+                uuid(220), null, uuid(22), null, null, null, 0, 0,
+                null, null, null, 0L, 44L, uuid(21));
+
+        listener.onContentEvent(new ContentContractEvent(
+                "evt-post-migrated",
+                uuid(220),
+                "post",
+                ContentEventTypes.POST_UPDATED,
+                Instant.parse("2026-07-06T08:00:30Z"),
+                44L,
+                jsonCodec.valueToTree(payload)
+        ));
+
+        ArgumentCaptor<ProjectPostHotFeedCommand> captor = ArgumentCaptor.forClass(ProjectPostHotFeedCommand.class);
+        verify(applicationService).project(captor.capture());
+        assertThat(captor.getValue().boardId()).isEqualTo(uuid(22));
+        assertThat(captor.getValue().previousBoardId()).isEqualTo(uuid(21));
+        assertThat(captor.getValue().detailInvalidation()).isTrue();
     }
 
     @Test
@@ -189,6 +216,7 @@ class PostHotFeedProjectionKafkaListenerTest {
         assertThat(captor.getValue().postId()).isEqualTo(uuid(201));
         assertThat(captor.getValue().sourceVersion()).isEqualTo(6L);
         assertThat(captor.getValue().terminalDeletion()).isFalse();
+        assertThat(captor.getValue().detailInvalidation()).isFalse();
         assertThat(captor.getValue().sourceVersionLane()).isEqualTo(PostProjectionVersionLane.COMMENT);
     }
 
@@ -240,6 +268,7 @@ class PostHotFeedProjectionKafkaListenerTest {
         assertThat(captor.getValue().boardId()).isNull();
         assertThat(captor.getValue().sourceVersionLane()).isEqualTo(PostProjectionVersionLane.SOCIAL);
         assertThat(captor.getValue().terminalDeletion()).isFalse();
+        assertThat(captor.getValue().detailInvalidation()).isFalse();
     }
 
     @Test

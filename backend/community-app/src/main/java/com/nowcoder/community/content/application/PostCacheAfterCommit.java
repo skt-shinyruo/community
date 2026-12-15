@@ -5,7 +5,9 @@ import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.stereotype.Component;
 
+import java.util.LinkedHashSet;
 import java.util.List;
+import java.util.Set;
 import java.util.UUID;
 
 @Component
@@ -31,21 +33,49 @@ class PostCacheAfterCommit {
     }
 
     void evict(UUID postId, long aggregateVersion) {
-        runAfterCommit("feed-remove", postId, () -> postFeedCache.remove(postId, null, aggregateVersion));
+        evict(postId, null, null, aggregateVersion);
+    }
+
+    void evict(UUID postId, UUID previousBoardId, UUID boardId, long aggregateVersion) {
+        evictFeed(postId, previousBoardId, boardId, aggregateVersion);
         evictSummaryAndDetail(postId, aggregateVersion);
     }
 
     void evictSummaryAndDetail(UUID postId, long aggregateVersion) {
-        runAfterCommit("summary-evict", postId, () -> postSummaryCache.evictAll(List.of(postId), aggregateVersion));
+        evictSummary(postId, aggregateVersion);
         runAfterCommit("detail-evict", postId, () -> postDetailCache.evict(postId, aggregateVersion));
     }
 
+    void evictSummaryAndFeed(UUID postId, UUID boardId, long aggregateVersion) {
+        evictFeed(postId, null, boardId, aggregateVersion);
+        evictSummary(postId, aggregateVersion);
+    }
+
+    void evictSummary(UUID postId, long aggregateVersion) {
+        runAfterCommit("summary-evict", postId, () -> postSummaryCache.evictAll(List.of(postId), aggregateVersion));
+    }
+
     void terminalEvict(UUID postId, UUID boardId, long aggregateVersion) {
-        runAfterCommit(
-                "feed-terminal-remove",
-                postId,
-                () -> postFeedCache.terminalRemove(postId, boardId, aggregateVersion)
-        );
+        terminalEvict(postId, null, boardId, aggregateVersion);
+    }
+
+    void terminalEvict(UUID postId, UUID previousBoardId, UUID boardId, long aggregateVersion) {
+        Set<UUID> boardIds = affectedBoardIds(previousBoardId, boardId);
+        if (boardIds.isEmpty()) {
+            runAfterCommit(
+                    "feed-terminal-remove",
+                    postId,
+                    () -> postFeedCache.terminalRemove(postId, null, aggregateVersion)
+            );
+        } else {
+            for (UUID affectedBoardId : boardIds) {
+                runAfterCommit(
+                        "feed-terminal-remove",
+                        postId,
+                        () -> postFeedCache.terminalRemove(postId, affectedBoardId, aggregateVersion)
+                );
+            }
+        }
         runAfterCommit(
                 "summary-terminal-evict",
                 postId,
@@ -56,6 +86,32 @@ class PostCacheAfterCommit {
                 postId,
                 () -> postDetailCache.terminalEvict(postId, aggregateVersion)
         );
+    }
+
+    private void evictFeed(UUID postId, UUID previousBoardId, UUID boardId, long aggregateVersion) {
+        Set<UUID> boardIds = affectedBoardIds(previousBoardId, boardId);
+        if (boardIds.isEmpty()) {
+            runAfterCommit("feed-remove", postId, () -> postFeedCache.remove(postId, null, aggregateVersion));
+            return;
+        }
+        for (UUID affectedBoardId : boardIds) {
+            runAfterCommit(
+                    "feed-remove",
+                    postId,
+                    () -> postFeedCache.remove(postId, affectedBoardId, aggregateVersion)
+            );
+        }
+    }
+
+    private static Set<UUID> affectedBoardIds(UUID previousBoardId, UUID boardId) {
+        Set<UUID> boardIds = new LinkedHashSet<>();
+        if (previousBoardId != null) {
+            boardIds.add(previousBoardId);
+        }
+        if (boardId != null) {
+            boardIds.add(boardId);
+        }
+        return boardIds;
     }
 
     private void runAfterCommit(String operation, UUID postId, Runnable action) {

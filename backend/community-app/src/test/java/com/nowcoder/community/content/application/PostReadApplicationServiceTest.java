@@ -36,6 +36,7 @@ import static com.nowcoder.community.support.TestUuids.uuid;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyLong;
 import static org.mockito.ArgumentMatchers.argThat;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.mock;
@@ -277,6 +278,58 @@ class PostReadApplicationServiceTest {
         verify(likeQueryService).isLiked(currentUserId, EntityTypes.POST, postId);
         verify(bookmarkService).hasBookmarked(currentUserId, postId);
         verifyNoInteractions(postService, blockRepository, tagService, mediaAssetRepository);
+    }
+
+    @Test
+    void consecutiveDetailReadsShouldKeepHittingShellCacheWhileCountersAndViewerStateChange() {
+        PostContentRepository postService = mock(PostContentRepository.class);
+        CommentContentRepository commentService = mock(CommentContentRepository.class);
+        SocialLikeQueryApi likeQueryService = mock(SocialLikeQueryApi.class);
+        TagContentRepository tagService = mock(TagContentRepository.class);
+        BookmarkRepository bookmarkService = mock(BookmarkRepository.class);
+        SubscriptionRepository subscriptionService = mock(SubscriptionRepository.class);
+        PostContentBlockRepository blockRepository = mock(PostContentBlockRepository.class);
+        PostMediaAssetRepository mediaAssetRepository = mock(PostMediaAssetRepository.class);
+        PostDetailCache postDetailCache = mock(PostDetailCache.class);
+        PostCounterApplicationService postCounterApplicationService = mock(PostCounterApplicationService.class);
+        UUID currentUserId = uuid(701);
+        UUID postId = uuid(103);
+
+        when(postDetailCache.get(postId)).thenReturn(detail(postId));
+        when(postCounterApplicationService.read(postId))
+                .thenReturn(new PostCounterSnapshot(postId, 0L, 1L, 1L, 0L, 10.0))
+                .thenReturn(new PostCounterSnapshot(postId, 0L, 2L, 2L, 1L, 20.0));
+        when(likeQueryService.isLiked(currentUserId, EntityTypes.POST, postId)).thenReturn(false, true);
+        when(bookmarkService.hasBookmarked(currentUserId, postId)).thenReturn(false, true);
+
+        PostReadApplicationService service = service(
+                postService,
+                commentService,
+                likeQueryService,
+                tagService,
+                bookmarkService,
+                subscriptionService,
+                blockRepository,
+                mediaAssetRepository,
+                postDetailCache,
+                postCounterApplicationService
+        );
+
+        PostDetailResult before = service.getPostDetail(currentUserId, postId);
+        PostDetailResult after = service.getPostDetail(currentUserId, postId);
+
+        assertThat(before.commentCount()).isEqualTo(1);
+        assertThat(before.likeCount()).isEqualTo(1L);
+        assertThat(before.liked()).isFalse();
+        assertThat(before.bookmarked()).isFalse();
+        assertThat(after.commentCount()).isEqualTo(2);
+        assertThat(after.likeCount()).isEqualTo(2L);
+        assertThat(after.score()).isEqualTo(20.0);
+        assertThat(after.liked()).isTrue();
+        assertThat(after.bookmarked()).isTrue();
+        verify(postDetailCache, org.mockito.Mockito.times(2)).get(postId);
+        verify(postDetailCache, never()).put(any(), any(), anyLong());
+        verifyNoInteractions(postService, blockRepository, tagService);
     }
 
     @Test

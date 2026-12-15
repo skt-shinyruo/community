@@ -20,6 +20,40 @@ public record PostPayload(
         Instant updateTime,
         Double score,
         @JsonInclude(JsonInclude.Include.NON_DEFAULT) long scoreVersion,
-        @JsonInclude(JsonInclude.Include.NON_DEFAULT) long aggregateVersion
+        @JsonInclude(JsonInclude.Include.NON_DEFAULT) long aggregateVersion,
+        @JsonInclude(JsonInclude.Include.NON_NULL) UUID previousCategoryId
 ) implements Serializable {
+
+    public PostPayload(
+            UUID postId,
+            UUID userId,
+            UUID categoryId,
+            List<String> tags,
+            String title,
+            String content,
+            int type,
+            int status,
+            Instant createTime,
+            Instant updateTime,
+            Double score,
+            long scoreVersion,
+            long aggregateVersion
+    ) {
+        this(
+                postId,
+                userId,
+                categoryId,
+                tags,
+                title,
+                content,
+                type,
+                status,
+                createTime,
+                updateTime,
+                score,
+                scoreVersion,
+                aggregateVersion,
+                null
+        );
+    }
 }

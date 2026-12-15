@@ -9,8 +9,10 @@ import com.nowcoder.community.content.domain.service.PostHotnessDomainService;
 import org.springframework.stereotype.Service;
 import org.springframework.util.StringUtils;
 
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Objects;
+import java.util.Set;
 import java.util.UUID;
 
 @Service
@@ -89,7 +91,11 @@ public class PostHotFeedProjectionApplicationService {
                 long aggregateVersion = command.sourceVersionLane() == PostProjectionVersionLane.POST
                         ? command.sourceVersion()
                         : 0L;
-                terminallyEvictReadModels(postId, command.boardId(), aggregateVersion);
+                terminallyEvictReadModels(
+                        postId,
+                        affectedBoardIds(command, null),
+                        aggregateVersion
+                );
                 commitAfterTransaction(attempt);
                 committed = true;
                 return;
@@ -104,14 +110,22 @@ public class PostHotFeedProjectionApplicationService {
                 long aggregateVersion = command.sourceVersionLane() == PostProjectionVersionLane.POST
                         ? command.sourceVersion()
                         : 0L;
-                terminallyEvictReadModels(postId, command.boardId(), aggregateVersion);
+                terminallyEvictReadModels(
+                        postId,
+                        affectedBoardIds(command, null),
+                        aggregateVersion
+                );
                 commitAfterTransaction(attempt);
                 committed = true;
                 return;
             }
             if (post.isDeleted()) {
                 postFeedCache.writeRankVersion(rankVersion);
-                terminallyEvictReadModels(postId, post.getCategoryId(), post.getAggregateVersion());
+                terminallyEvictReadModels(
+                        postId,
+                        affectedBoardIds(command, post.getCategoryId()),
+                        post.getAggregateVersion()
+                );
                 commitAfterTransaction(attempt);
                 committed = true;
                 return;
@@ -130,7 +144,7 @@ public class PostHotFeedProjectionApplicationService {
             }
             postCounterCache.markDirty(postId);
             postFeedCache.writeRankVersion(rankVersion);
-            postFeedCache.remove(postId, null, aggregateVersion);
+            removeFeedMembership(postId, affectedBoardIds(command, boardId), aggregateVersion);
             PostFeedCache.HotProjectionEntry projectionEntry = new PostFeedCache.HotProjectionEntry(
                     postId, post.getType(), score, post.getCreateTime());
             postFeedCache.upsertGlobalHot(projectionEntry, rankVersion, aggregateVersion, scoreVersion);
@@ -139,7 +153,9 @@ public class PostHotFeedProjectionApplicationService {
                         boardId, projectionEntry, rankVersion, aggregateVersion, scoreVersion);
             }
             postSummaryCache.evictAll(List.of(postId), aggregateVersion, scoreVersion);
-            postDetailCache.evict(postId, aggregateVersion);
+            if (command.detailInvalidation()) {
+                postDetailCache.evict(postId, aggregateVersion);
+            }
             commitAfterTransaction(attempt);
             committed = true;
         } finally {
@@ -149,10 +165,40 @@ public class PostHotFeedProjectionApplicationService {
         }
     }
 
-    private void terminallyEvictReadModels(UUID postId, UUID boardId, long aggregateVersion) {
-        postFeedCache.terminalRemove(postId, boardId, aggregateVersion);
+    private void removeFeedMembership(UUID postId, Set<UUID> boardIds, long aggregateVersion) {
+        if (boardIds.isEmpty()) {
+            postFeedCache.remove(postId, null, aggregateVersion);
+            return;
+        }
+        for (UUID boardId : boardIds) {
+            postFeedCache.remove(postId, boardId, aggregateVersion);
+        }
+    }
+
+    private void terminallyEvictReadModels(UUID postId, Set<UUID> boardIds, long aggregateVersion) {
+        if (boardIds.isEmpty()) {
+            postFeedCache.terminalRemove(postId, null, aggregateVersion);
+        } else {
+            for (UUID boardId : boardIds) {
+                postFeedCache.terminalRemove(postId, boardId, aggregateVersion);
+            }
+        }
         postSummaryCache.terminalEvict(postId, aggregateVersion);
         postDetailCache.terminalEvict(postId, aggregateVersion);
+    }
+
+    private static Set<UUID> affectedBoardIds(ProjectPostHotFeedCommand command, UUID persistedBoardId) {
+        Set<UUID> boardIds = new LinkedHashSet<>();
+        if (persistedBoardId != null) {
+            boardIds.add(persistedBoardId);
+        }
+        if (command.boardId() != null) {
+            boardIds.add(command.boardId());
+        }
+        if (command.previousBoardId() != null) {
+            boardIds.add(command.previousBoardId());
+        }
+        return boardIds;
     }
 
     private void commitAfterTransaction(HotFeedProjectionGuard.ProjectionAttempt attempt) {
@@ -163,10 +209,47 @@ public class PostHotFeedProjectionApplicationService {
     public record ProjectPostHotFeedCommand(
             UUID postId,
             UUID boardId,
+            UUID previousBoardId,
             String sourceEventId,
             long sourceVersion,
             PostProjectionVersionLane sourceVersionLane,
-            boolean terminalDeletion
+            boolean terminalDeletion,
+            boolean detailInvalidation
     ) {
+
+        public ProjectPostHotFeedCommand(
+                UUID postId,
+                UUID boardId,
+                String sourceEventId,
+                long sourceVersion,
+                PostProjectionVersionLane sourceVersionLane,
+                boolean terminalDeletion
+        ) {
+            this(
+                    postId,
+                    boardId,
+                    null,
+                    sourceEventId,
+                    sourceVersion,
+                    sourceVersionLane,
+                    terminalDeletion,
+                    legacyDetailInvalidation(boardId, sourceVersionLane, terminalDeletion)
+            );
+        }
+
+        private static boolean legacyDetailInvalidation(
+                UUID boardId,
+                PostProjectionVersionLane sourceVersionLane,
+                boolean terminalDeletion
+        ) {
+            if (terminalDeletion || sourceVersionLane == null) {
+                return false;
+            }
+            if (sourceVersionLane == PostProjectionVersionLane.SOCIAL
+                    || sourceVersionLane == PostProjectionVersionLane.COMMENT) {
+                return false;
+            }
+            return boardId != null;
+        }
     }
 }

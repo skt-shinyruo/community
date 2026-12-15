@@ -6,6 +6,7 @@ import com.nowcoder.community.content.contracts.event.CommentPayload;
 import com.nowcoder.community.content.domain.model.CommentDeletion;
 import com.nowcoder.community.content.domain.model.CommentDeletionResult;
 import com.nowcoder.community.content.domain.model.CommentSnapshot;
+import com.nowcoder.community.content.domain.model.DiscussPost;
 import com.nowcoder.community.content.domain.repository.CommentRepository;
 import com.nowcoder.community.content.domain.repository.PostContentRepository;
 import com.nowcoder.community.content.domain.service.CommentDomainService;
@@ -51,6 +52,7 @@ class CommentDeletionCardinalityContractTest {
     private static final UUID SECOND_REPLY_ID = uuid(8403);
     private static final UUID AUTHOR_ID = uuid(8404);
     private static final UUID POST_ID = uuid(8405);
+    private static final UUID POST_BOARD_ID = uuid(8406);
 
     private CommentRepository repository;
     private PostContentRepository postRepository;
@@ -96,6 +98,10 @@ class CommentDeletionCardinalityContractTest {
         when(repository.findSnapshot(ROOT_ID)).thenReturn(java.util.Optional.of(root));
         when(repository.apply(any(CommentDeletion.class)))
                 .thenReturn(CommentDeletionResult.applied(List.of(root, firstReply, secondReply)));
+        DiscussPost post = new DiscussPost();
+        post.setId(POST_ID);
+        post.setCategoryId(POST_BOARD_ID);
+        when(postRepository.getByIdAllowDeleted(POST_ID)).thenReturn(post);
 
         service.deleteByAuthor(AUTHOR_ID, POST_ID, ROOT_ID);
 
@@ -107,7 +113,7 @@ class CommentDeletionCardinalityContractTest {
                 .containsExactly(POST, COMMENT, COMMENT);
         verify(postRepository).incrementActiveCommentCount(POST_ID, -3);
         verify(counterCache).markDirty(POST_ID);
-        verify(postCacheAfterCommit).evict(POST_ID, 2L);
+        verify(postCacheAfterCommit).evictSummaryAndFeed(POST_ID, POST_BOARD_ID, 2L);
     }
 
     @Test

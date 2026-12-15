@@ -27,6 +27,7 @@ class ContentReadModelsAfterCommitTest {
 
     private static final UUID POST_ID = uuid(8801);
     private static final UUID BOARD_ID = uuid(8802);
+    private static final UUID PREVIOUS_BOARD_ID = uuid(8803);
     private static final String COMMENT_BODY = "comment body must not be logged";
 
     private PostCounterCache postCounterCache;
@@ -60,44 +61,57 @@ class ContentReadModelsAfterCommitTest {
     }
 
     @Test
-    void commentCreatedFansOutOnlyAfterCommit() {
+    void commentCreatedFansOutOnlyAfterCommitWithoutInvalidatingDetailShell() {
         beginTransactionSynchronization();
 
-        readModels.commentCreated(POST_ID, 17L);
+        readModels.commentCreated(POST_ID, BOARD_ID, 17L);
 
-        assertThat(TransactionSynchronizationManager.getSynchronizations()).hasSize(5);
+        assertThat(TransactionSynchronizationManager.getSynchronizations()).hasSize(4);
         verifyNoCacheInteractions();
 
         commitTransactionSynchronization();
 
         verify(postCounterCache).markDirty(POST_ID);
         verify(commentPageCache).evictPost(POST_ID);
-        verify(postFeedCache).remove(POST_ID, null, 17L);
+        verify(postFeedCache).remove(POST_ID, BOARD_ID, 17L);
         verify(postSummaryCache).evictAll(List.of(POST_ID), 17L);
-        verify(postDetailCache).evict(POST_ID, 17L);
+        verifyNoInteractions(postDetailCache);
     }
 
     @Test
     void rollbackSuppressesEveryCommentReadModelAction() {
         beginTransactionSynchronization();
 
-        readModels.commentDeleted(POST_ID, 18L);
+        readModels.commentDeleted(POST_ID, BOARD_ID, 18L);
         rollbackTransactionSynchronization();
 
         verifyNoCacheInteractions();
     }
 
     @Test
-    void commentEditKeepsCounterAndFeedMembership() {
+    void commentEditInvalidatesSummaryAndCommentPagesButKeepsDetailShell() {
         beginTransactionSynchronization();
 
-        readModels.commentEdited(POST_ID, 19L);
+        readModels.commentEdited(POST_ID, BOARD_ID, 19L);
         commitTransactionSynchronization();
 
         verify(commentPageCache).evictPost(POST_ID);
         verify(postSummaryCache).evictAll(List.of(POST_ID), 19L);
-        verify(postDetailCache).evict(POST_ID, 19L);
-        verifyNoInteractions(postCounterCache, postFeedCache);
+        verifyNoInteractions(postCounterCache, postFeedCache, postDetailCache);
+    }
+
+    @Test
+    void commentDeletedInvalidatesSummaryAndFeedScopeWithoutDetailShell() {
+        beginTransactionSynchronization();
+
+        readModels.commentDeleted(POST_ID, BOARD_ID, 23L);
+        commitTransactionSynchronization();
+
+        verify(postCounterCache).markDirty(POST_ID);
+        verify(commentPageCache).evictPost(POST_ID);
+        verify(postFeedCache).remove(POST_ID, BOARD_ID, 23L);
+        verify(postSummaryCache).evictAll(List.of(POST_ID), 23L);
+        verifyNoInteractions(postDetailCache);
     }
 
     @Test
@@ -119,14 +133,14 @@ class ContentReadModelsAfterCommitTest {
         LogCapture logs = startLogCapture();
         try {
             beginTransactionSynchronization();
-            readModels.commentCreated(POST_ID, 21L);
+            readModels.commentCreated(POST_ID, BOARD_ID, 21L);
 
             assertThatCode(this::commitTransactionSynchronization).doesNotThrowAnyException();
 
             verify(commentPageCache).evictPost(POST_ID);
-            verify(postFeedCache).remove(POST_ID, null, 21L);
+            verify(postFeedCache).remove(POST_ID, BOARD_ID, 21L);
             verify(postSummaryCache).evictAll(List.of(POST_ID), 21L);
-            verify(postDetailCache).evict(POST_ID, 21L);
+            verifyNoInteractions(postDetailCache);
             assertWarning(logs, "comment-count-dirty");
         } finally {
             stopLogCapture(logs);
@@ -135,12 +149,23 @@ class ContentReadModelsAfterCommitTest {
 
     @Test
     void noTransactionExecutesActionsImmediately() {
-        readModels.postUpdated(POST_ID, 22L);
+        readModels.postUpdated(POST_ID, PREVIOUS_BOARD_ID, BOARD_ID, 22L);
 
-        verify(postFeedCache).remove(POST_ID, null, 22L);
+        verify(postFeedCache).remove(POST_ID, PREVIOUS_BOARD_ID, 22L);
+        verify(postFeedCache).remove(POST_ID, BOARD_ID, 22L);
         verify(postSummaryCache).evictAll(List.of(POST_ID), 22L);
         verify(postDetailCache).evict(POST_ID, 22L);
         verify(commentPageCache, never()).evictPost(POST_ID);
+    }
+
+    @Test
+    void postUpdatedCategoryMigrationClearsOldAndNewFeedBoardsAndInvalidatesDetail() {
+        readModels.postUpdated(POST_ID, PREVIOUS_BOARD_ID, BOARD_ID, 24L);
+
+        verify(postFeedCache).remove(POST_ID, PREVIOUS_BOARD_ID, 24L);
+        verify(postFeedCache).remove(POST_ID, BOARD_ID, 24L);
+        verify(postSummaryCache).evictAll(List.of(POST_ID), 24L);
+        verify(postDetailCache).evict(POST_ID, 24L);
     }
 
     private void verifyNoCacheInteractions() {

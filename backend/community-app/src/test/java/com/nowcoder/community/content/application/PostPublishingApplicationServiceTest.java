@@ -267,7 +267,7 @@ class PostPublishingApplicationServiceTest {
         );
         verify(postContentBlockRepository).replaceBlocks(eq(postId), any());
         verify(postTagRepository).replaceTagsForPost(postId, List.of("spring"));
-        verify(integrationEventPublisher).postUpdated(postId);
+        verify(integrationEventPublisher).postUpdated(postId, uuid(3));
         verify(domainService).assertDeletableByAuthor(post, userId);
         verify(postRepository).markDeletedByAuthor(
                 eq(postId), eq(userId), any(Date.class), eq(POST_VERSION)
@@ -330,7 +330,7 @@ class PostPublishingApplicationServiceTest {
 
     private PostSnapshot postSnapshot(UUID postId, UUID userId, int status) {
         Date timestamp = Date.from(Instant.parse("2026-04-27T08:00:00Z"));
-        return new PostSnapshot(postId, userId, 0, status, timestamp, timestamp, POST_VERSION);
+        return new PostSnapshot(postId, userId, uuid(3), 0, status, timestamp, timestamp, POST_VERSION);
     }
 
     private static final class InMemoryIdempotencyStore implements TransactionalIdempotencyStore {

@@ -104,7 +104,11 @@ public class CommentApplicationService {
                 UUID.class,
                 () -> {
                     CommentMutationResult created = createInsideTransaction(command);
-                    readModelsAfterCommit.commentCreated(postId, created.postAggregateVersion());
+                    readModelsAfterCommit.commentCreated(
+                            postId,
+                            created.boardId(),
+                            created.postAggregateVersion()
+                    );
                     return created.commentId();
                 }
         );
@@ -117,7 +121,7 @@ public class CommentApplicationService {
         }
 
         moderationGuard.assertCanSpeak(userId);
-        postContentPort.getById(postId);
+        DiscussPost post = postContentPort.getById(postId);
         CommentSnapshot existing = commentRepository.getRequiredSnapshot(commentId);
         Date now = Date.from(clock.instant());
         CommentEdit edit = Comment.reconstitute(existing)
@@ -126,7 +130,11 @@ public class CommentApplicationService {
         switch (status) {
             case APPLIED -> {
                 long postAggregateVersion = mutateActivePost(postId, 0);
-                readModelsAfterCommit.commentEdited(postId, postAggregateVersion);
+                readModelsAfterCommit.commentEdited(
+                        postId,
+                        post == null ? null : post.getCategoryId(),
+                        postAggregateVersion
+                );
             }
             case NO_OP, NOT_FOUND -> throw new BusinessException(ContentErrorCode.COMMENT_NOT_FOUND);
             case STALE -> throw staleTransition();
@@ -259,7 +267,7 @@ public class CommentApplicationService {
                 postAggregateVersion
         );
         eventPublisher.publishCommentCreated(payload);
-        return new CommentMutationResult(commentId, postAggregateVersion);
+        return new CommentMutationResult(commentId, postAggregateVersion, post.getCategoryId());
     }
 
     private String createCommentRequestHash(CreateCommentCommand command) {
@@ -309,6 +317,6 @@ public class CommentApplicationService {
     ) {
     }
 
-    private record CommentMutationResult(UUID commentId, long postAggregateVersion) {
+    private record CommentMutationResult(UUID commentId, long postAggregateVersion, UUID boardId) {
     }
 }

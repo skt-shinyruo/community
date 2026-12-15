@@ -81,7 +81,7 @@ class RedisPostProjectionTerminalFencingIntegrationTest {
                     summaryCache,
                     detailCache,
                     lateWriterPostId,
-                    payloadBoardId,
+                    boardIds,
                     "evt-delete-before-late-writes"
             );
 
@@ -113,7 +113,7 @@ class RedisPostProjectionTerminalFencingIntegrationTest {
                     summaryCache,
                     detailCache,
                     earlyWriterPostId,
-                    payloadBoardId,
+                    boardIds,
                     "evt-delete-after-early-writes"
             );
 
@@ -176,7 +176,7 @@ class RedisPostProjectionTerminalFencingIntegrationTest {
         RedisPostSummaryCache summaryCache = new RedisPostSummaryCache(redisTemplate, jsonCodec);
         RedisPostDetailCache detailCache = new RedisPostDetailCache(redisTemplate, jsonCodec);
         try {
-            feedCache.remove(postId, null, 11L);
+            feedCache.remove(postId, boardId, 11L);
             summaryCache.evictAll(List.of(postId), 11L);
             detailCache.evict(postId, 11L);
 
@@ -386,13 +386,15 @@ class RedisPostProjectionTerminalFencingIntegrationTest {
             RedisPostSummaryCache summaryCache,
             RedisPostDetailCache detailCache,
             UUID postId,
-            UUID payloadBoardId,
+            List<UUID> affectedBoardIds,
             String eventId
     ) {
         HotFeedProjectionGuard.ProjectionAttempt deletion = guard.tryBegin(postId, eventId, 5L, PostProjectionVersionLane.POST, true);
         assertThat(deletion.accepted()).isTrue();
         assertThat(guard.isCurrent(deletion)).isTrue();
-        feedCache.terminalRemove(postId, payloadBoardId);
+        for (UUID boardId : affectedBoardIds) {
+            feedCache.terminalRemove(postId, boardId);
+        }
         summaryCache.terminalEvict(postId);
         detailCache.terminalEvict(postId);
         guard.commit(deletion);

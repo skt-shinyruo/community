@@ -2,7 +2,6 @@ package com.nowcoder.community.content.infrastructure.persistence;
 
 import com.nowcoder.community.content.application.FeedCursorCodec;
 import com.nowcoder.community.content.application.PostFeedCache;
-import com.nowcoder.community.content.domain.model.Category;
 import com.nowcoder.community.content.domain.repository.CategoryContentRepository;
 import org.springframework.data.domain.Range;
 import org.springframework.data.redis.connection.Limit;
@@ -15,7 +14,6 @@ import java.time.Clock;
 import java.time.Instant;
 import java.util.ArrayList;
 import java.util.Date;
-import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Locale;
 import java.util.Objects;
@@ -136,7 +134,6 @@ public class RedisPostFeedCache implements PostFeedCache {
 
     private final StringRedisTemplate redisTemplate;
     private final FeedCursorCodec feedCursorCodec;
-    private final CategoryContentRepository categoryContentRepository;
     private final Clock clock;
 
     public RedisPostFeedCache(
@@ -147,8 +144,7 @@ public class RedisPostFeedCache implements PostFeedCache {
     ) {
         this.redisTemplate = Objects.requireNonNull(redisTemplate, "redisTemplate must not be null");
         this.feedCursorCodec = Objects.requireNonNull(feedCursorCodec, "feedCursorCodec must not be null");
-        this.categoryContentRepository = Objects.requireNonNull(
-                categoryContentRepository, "categoryContentRepository must not be null");
+        Objects.requireNonNull(categoryContentRepository, "categoryContentRepository must not be null");
         this.clock = Objects.requireNonNull(clock, "clock must not be null");
     }
 
@@ -269,16 +265,6 @@ public class RedisPostFeedCache implements PostFeedCache {
         removeFromScope(GLOBAL_HOT_KEY, postId, minimumVersion);
         if (boardId != null) {
             removeFromScope(boardKey(boardId), postId, minimumVersion);
-            return;
-        }
-        List<Category> categories = categoryContentRepository.listCategories();
-        if (categories == null) {
-            return;
-        }
-        for (Category category : categories) {
-            if (category != null && category.getId() != null) {
-                removeFromScope(boardKey(category.getId()), postId, minimumVersion);
-            }
         }
     }
 
@@ -293,20 +279,8 @@ public class RedisPostFeedCache implements PostFeedCache {
             return;
         }
         terminalRemoveFromScope(GLOBAL_HOT_KEY, postId, minimumVersion);
-        Set<UUID> boardIds = new LinkedHashSet<>();
         if (boardId != null) {
-            boardIds.add(boardId);
-        }
-        List<Category> categories = categoryContentRepository.listCategories();
-        if (categories != null) {
-            for (Category category : categories) {
-                if (category != null && category.getId() != null) {
-                    boardIds.add(category.getId());
-                }
-            }
-        }
-        for (UUID currentBoardId : boardIds) {
-            terminalRemoveFromScope(boardKey(currentBoardId), postId, minimumVersion);
+            terminalRemoveFromScope(boardKey(boardId), postId, minimumVersion);
         }
     }
 

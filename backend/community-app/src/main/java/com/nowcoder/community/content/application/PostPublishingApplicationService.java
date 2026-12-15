@@ -148,7 +148,7 @@ public class PostPublishingApplicationService {
         postContentBlockRepository.replaceBlocks(postId, toDomainBlocks(postId, normalizedBlocks));
         releaseRemovedMediaAssets(userId, postId, keepAssetIds, now);
         postTagRepository.replaceTagsForPost(postId, tags);
-        integrationEventPublisher.postUpdated(postId);
+        integrationEventPublisher.postUpdated(postId, post.categoryId());
         postBusinessEventLogger.postUpdate(userId, categoryId, postId);
     }
 

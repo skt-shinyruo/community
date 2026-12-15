@@ -53,6 +53,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyInt;
+import static org.mockito.ArgumentMatchers.anyLong;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.inOrder;
@@ -68,6 +69,7 @@ class CommentApplicationServiceTest {
 
     private static final Clock CLOCK = Clock.fixed(
             Instant.parse("2025-01-02T03:04:05Z"), ZoneOffset.UTC);
+    private static final UUID POST_BOARD_ID = uuid(50);
 
     private ContentSanitizer sensitiveFilter;
     private IdempotencyGuard idempotencyGuard;
@@ -76,6 +78,7 @@ class CommentApplicationServiceTest {
     private PostContentRepository postContentPort;
     private PostCounterCache postCounterCache;
     private CommentPageCache commentPageCache;
+    private PostDetailCache postDetailCache;
     private PostCacheAfterCommit postCacheAfterCommit;
     private SocialInteractionActionApi interactionActionApi;
     private ContentEventPublisher eventPublisher;
@@ -95,6 +98,7 @@ class CommentApplicationServiceTest {
         postContentPort = mock(PostContentRepository.class);
         postCounterCache = mock(PostCounterCache.class);
         commentPageCache = mock(CommentPageCache.class);
+        postDetailCache = mock(PostDetailCache.class);
         postCacheAfterCommit = mock(PostCacheAfterCommit.class);
         interactionActionApi = mock(SocialInteractionActionApi.class);
         eventPublisher = mock(ContentEventPublisher.class);
@@ -330,7 +334,8 @@ class CommentApplicationServiceTest {
         verify(postContentPort, times(1)).incrementActiveCommentCount(postId, 1);
         verify(postCounterCache, times(1)).markDirty(postId);
         verify(commentPageCache, times(1)).evictPost(postId);
-        verify(postCacheAfterCommit, times(1)).evict(postId, 2L);
+        verify(postCacheAfterCommit, times(1)).evictSummaryAndFeed(postId, POST_BOARD_ID, 2L);
+        verify(postCacheAfterCommit, never()).evictSummaryAndDetail(any(), anyLong());
         verify(eventPublisher, times(1)).publishCommentCreated(any(CommentPayload.class));
     }
 
@@ -557,8 +562,8 @@ class CommentApplicationServiceTest {
         commitTransactionSynchronization();
 
         verify(commentPageCache).evictPost(postId);
-        verify(postCacheAfterCommit).evictSummaryAndDetail(postId, 2L);
-        verifyNoInteractions(postCounterCache);
+        verify(postCacheAfterCommit).evictSummary(postId, 2L);
+        verifyNoInteractions(postCounterCache, postDetailCache);
     }
 
     @Test
@@ -577,6 +582,7 @@ class CommentApplicationServiceTest {
         when(commentRepository.findSnapshot(commentId)).thenReturn(Optional.of(existing));
         when(commentRepository.apply(any(CommentDeletion.class)))
                 .thenReturn(CommentDeletionResult.applied(affected));
+        when(postContentPort.getByIdAllowDeleted(postId)).thenReturn(post(postId, uuid(2)));
 
         beginTransactionSynchronization();
         service.deleteByAuthor(userId, postId, commentId);
@@ -591,7 +597,8 @@ class CommentApplicationServiceTest {
 
         verify(postCounterCache).markDirty(postId);
         verify(commentPageCache).evictPost(postId);
-        verify(postCacheAfterCommit).evict(postId, 2L);
+        verify(postCacheAfterCommit).evictSummaryAndFeed(postId, POST_BOARD_ID, 2L);
+        verifyNoInteractions(postDetailCache);
     }
 
     @Test
@@ -740,6 +747,7 @@ class CommentApplicationServiceTest {
         DiscussPost post = new DiscussPost();
         post.setId(postId);
         post.setUserId(authorId);
+        post.setCategoryId(POST_BOARD_ID);
         return post;
     }
 

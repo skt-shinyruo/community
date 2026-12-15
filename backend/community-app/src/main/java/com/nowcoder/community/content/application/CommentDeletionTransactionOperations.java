@@ -5,6 +5,7 @@ import com.nowcoder.community.content.contracts.event.CommentPayload;
 import com.nowcoder.community.content.domain.model.CommentDeletion;
 import com.nowcoder.community.content.domain.model.CommentDeletionResult;
 import com.nowcoder.community.content.domain.model.CommentSnapshot;
+import com.nowcoder.community.content.domain.model.DiscussPost;
 import com.nowcoder.community.content.domain.repository.CommentRepository;
 import com.nowcoder.community.content.domain.repository.PostContentRepository;
 import org.springframework.stereotype.Component;
@@ -105,7 +106,12 @@ public class CommentDeletionTransactionOperations {
             );
             eventPublisher.publishCommentDeleted(payload);
         }
-        readModelsAfterCommit.commentDeleted(postId, postAggregateVersion);
+        DiscussPost post = postContentRepository.getByIdAllowDeleted(postId);
+        readModelsAfterCommit.commentDeleted(
+                postId,
+                post == null ? null : post.getCategoryId(),
+                postAggregateVersion
+        );
         return result;
     }
 

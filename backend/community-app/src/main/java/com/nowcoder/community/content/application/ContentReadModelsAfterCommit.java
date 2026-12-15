@@ -30,28 +30,48 @@ public class ContentReadModelsAfterCommit {
     }
 
     public void commentCreated(UUID postId, long aggregateVersion) {
+        commentCreated(postId, null, aggregateVersion);
+    }
+
+    public void commentCreated(UUID postId, UUID boardId, long aggregateVersion) {
         markCommentCountDirty(postId);
         evictCommentPages(postId);
-        postCacheAfterCommit.evict(postId, aggregateVersion);
+        postCacheAfterCommit.evictSummaryAndFeed(postId, boardId, aggregateVersion);
     }
 
     public void commentEdited(UUID postId, long aggregateVersion) {
+        commentEdited(postId, null, aggregateVersion);
+    }
+
+    public void commentEdited(UUID postId, UUID boardId, long aggregateVersion) {
         evictCommentPages(postId);
-        postCacheAfterCommit.evictSummaryAndDetail(postId, aggregateVersion);
+        postCacheAfterCommit.evictSummary(postId, aggregateVersion);
     }
 
     public void commentDeleted(UUID postId, long aggregateVersion) {
+        commentDeleted(postId, null, aggregateVersion);
+    }
+
+    public void commentDeleted(UUID postId, UUID boardId, long aggregateVersion) {
         markCommentCountDirty(postId);
         evictCommentPages(postId);
-        postCacheAfterCommit.evict(postId, aggregateVersion);
+        postCacheAfterCommit.evictSummaryAndFeed(postId, boardId, aggregateVersion);
     }
 
     public void postUpdated(UUID postId, long aggregateVersion) {
-        postCacheAfterCommit.evict(postId, aggregateVersion);
+        postUpdated(postId, null, null, aggregateVersion);
+    }
+
+    public void postUpdated(UUID postId, UUID previousBoardId, UUID boardId, long aggregateVersion) {
+        postCacheAfterCommit.evict(postId, previousBoardId, boardId, aggregateVersion);
     }
 
     public void postDeleted(UUID postId, UUID boardId, long aggregateVersion) {
         postCacheAfterCommit.terminalEvict(postId, boardId, aggregateVersion);
+    }
+
+    public void postDeleted(UUID postId, UUID previousBoardId, UUID boardId, long aggregateVersion) {
+        postCacheAfterCommit.terminalEvict(postId, previousBoardId, boardId, aggregateVersion);
     }
 
     private void markCommentCountDirty(UUID postId) {

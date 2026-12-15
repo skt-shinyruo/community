@@ -57,14 +57,30 @@ class RedisPostFeedCacheTest {
     }
 
     @Test
-    void removeShouldAtomicallyDeleteLegacyAndProjectionMembersFromEveryScope() {
+    void removeShouldAtomicallyDeleteOnlyGlobalAndAffectedBoardWithoutScanningCategories() {
         StringRedisTemplate redisTemplate = mock(StringRedisTemplate.class);
         CategoryContentRepository categoryContentRepository = mock(CategoryContentRepository.class);
         UUID postId = uuid(9);
-        Category first = category(uuid(1));
-        Category second = category(uuid(2));
+        UUID boardId = uuid(1);
 
-        when(categoryContentRepository.listCategories()).thenReturn(List.of(first, second));
+        RedisPostFeedCache cache = newCache(
+                redisTemplate,
+                new FeedCursorCodec(new JacksonJsonCodec(new ObjectMapper())),
+                categoryContentRepository
+        );
+
+        cache.remove(postId, boardId);
+
+        verifyRemoval(redisTemplate, postId, "post:feed:global:hot");
+        verifyRemoval(redisTemplate, postId, "post:feed:board:hot:" + boardId);
+        verifyNoInteractions(categoryContentRepository);
+    }
+
+    @Test
+    void removeWithoutBoardShouldOnlyDeleteGlobalMembership() {
+        StringRedisTemplate redisTemplate = mock(StringRedisTemplate.class);
+        CategoryContentRepository categoryContentRepository = mock(CategoryContentRepository.class);
+        UUID postId = uuid(19);
 
         RedisPostFeedCache cache = newCache(
                 redisTemplate,
@@ -75,8 +91,7 @@ class RedisPostFeedCacheTest {
         cache.remove(postId, null);
 
         verifyRemoval(redisTemplate, postId, "post:feed:global:hot");
-        verifyRemoval(redisTemplate, postId, "post:feed:board:hot:" + first.getId());
-        verifyRemoval(redisTemplate, postId, "post:feed:board:hot:" + second.getId());
+        verifyNoInteractions(categoryContentRepository);
     }
 
     @Test
@@ -309,17 +324,12 @@ class RedisPostFeedCacheTest {
     }
 
     @Test
-    void terminalRemoveShouldFenceGlobalPayloadBoardAndEveryCurrentCategoryOnce() {
+    void terminalRemoveShouldFenceOnlyGlobalAndAffectedBoardWithoutScanningCategories() {
         StringRedisTemplate redisTemplate = mock(StringRedisTemplate.class);
         CategoryContentRepository categoryContentRepository = mock(CategoryContentRepository.class);
         UUID postId = uuid(9);
         UUID payloadBoardId = uuid(19);
         UUID otherBoardId = uuid(29);
-        when(categoryContentRepository.listCategories()).thenReturn(List.of(
-                category(payloadBoardId),
-                category(otherBoardId),
-                category(payloadBoardId)
-        ));
         when(redisTemplate.execute(any(RedisScript.class), any(List.class), any(Object[].class))).thenReturn(1L);
         RedisPostFeedCache cache = newCache(
                 redisTemplate,
@@ -344,7 +354,19 @@ class RedisPostFeedCacheTest {
                 eq("0")
         );
         verifyTerminalBoardRemoval(redisTemplate, postId, payloadBoardId);
-        verifyTerminalBoardRemoval(redisTemplate, postId, otherBoardId);
+        verify(redisTemplate, never()).execute(
+                any(RedisScript.class),
+                eq(List.of(
+                        "post:feed:board:hot:" + otherBoardId,
+                        "post:feed:terminal-members:{post:feed:board:hot:" + otherBoardId + "}:" + postId,
+                        "post:feed:version-members:{post:feed:board:hot:" + otherBoardId + "}:" + postId,
+                        "post:feed:projection:{post:feed:board:hot:" + otherBoardId + "}",
+                        "post:feed:projection-member:{post:feed:board:hot:" + otherBoardId + "}:" + postId,
+                        "post:feed:projection-epoch:{post:feed:board:hot:" + otherBoardId + "}"
+                )),
+                any(Object[].class)
+        );
+        verifyNoInteractions(categoryContentRepository);
     }
 
     @Test
@@ -365,21 +387,34 @@ class RedisPostFeedCacheTest {
     }
 
     @Test
-    void terminalRemoveShouldPropagateCategoryListingFailure() {
+    void terminalRemoveWithoutBoardShouldOnlyFenceGlobalScope() {
         StringRedisTemplate redisTemplate = mock(StringRedisTemplate.class);
         CategoryContentRepository categoryContentRepository = mock(CategoryContentRepository.class);
         UUID postId = uuid(11);
         when(redisTemplate.execute(any(RedisScript.class), any(List.class), any(Object[].class))).thenReturn(1L);
-        when(categoryContentRepository.listCategories()).thenThrow(new IllegalStateException("category store unavailable"));
         RedisPostFeedCache cache = newCache(
                 redisTemplate,
                 new FeedCursorCodec(new JacksonJsonCodec(new ObjectMapper())),
                 categoryContentRepository
         );
 
-        assertThatThrownBy(() -> cache.terminalRemove(postId, null))
-                .isInstanceOf(IllegalStateException.class)
-                .hasMessage("category store unavailable");
+        cache.terminalRemove(postId, null);
+
+        verify(redisTemplate).execute(
+                any(RedisScript.class),
+                eq(List.of(
+                        "post:feed:global:hot",
+                        "post:feed:terminal-members:{post:feed:global:hot}:" + postId,
+                        "post:feed:version-members:{post:feed:global:hot}:" + postId,
+                        "post:feed:projection:{post:feed:global:hot}",
+                        "post:feed:projection-member:{post:feed:global:hot}:" + postId,
+                        "post:feed:projection-epoch:{post:feed:global:hot}"
+                )),
+                eq(postId.toString()),
+                eq("604800"),
+                eq("0")
+        );
+        verifyNoInteractions(categoryContentRepository);
     }
 
     @Test

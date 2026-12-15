@@ -68,4 +68,36 @@ class ContentPostPayloadAssemblerTest {
         assertThat(payload.scoreVersion()).isEqualTo(4L);
         assertThat(payload.aggregateVersion()).isEqualTo(7L);
     }
+
+    @Test
+    void assembleWithPreviousCategoryShouldExposeMigrationBoundary() {
+        PostContentRepository postRepository = mock(PostContentRepository.class);
+        PostContentBlockRepository blockRepository = mock(PostContentBlockRepository.class);
+        TagContentRepository tagRepository = mock(TagContentRepository.class);
+        ContentPostPayloadAssembler assembler =
+                new ContentPostPayloadAssembler(
+                        postRepository,
+                        blockRepository,
+                        tagRepository,
+                        new PostContentBlockTextProjector(),
+                        new SpringHtmlContentTextCodec()
+                );
+
+        DiscussPost post = new DiscussPost();
+        post.setId(uuid(12));
+        post.setUserId(uuid(7));
+        post.setCategoryId(uuid(4));
+        post.setTitle("title");
+        post.setScoreVersion(1L);
+        post.setAggregateVersion(2L);
+
+        when(postRepository.getByIdAllowDeleted(uuid(12))).thenReturn(post);
+        when(tagRepository.getTagsByPostIds(List.of(uuid(12)))).thenReturn(Map.of());
+        when(blockRepository.listByPostId(uuid(12))).thenReturn(List.of());
+
+        PostPayload payload = assembler.assemble(uuid(12), uuid(3));
+
+        assertThat(payload.categoryId()).isEqualTo(uuid(4));
+        assertThat(payload.previousCategoryId()).isEqualTo(uuid(3));
+    }
 }

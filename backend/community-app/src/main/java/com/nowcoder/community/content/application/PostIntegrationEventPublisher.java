@@ -30,9 +30,21 @@ public class PostIntegrationEventPublisher {
 
     @Transactional(propagation = Propagation.MANDATORY)
     public void postUpdated(UUID postId) {
-        var payload = postPayloadAssembler.assemble(postId);
+        postUpdated(postId, null);
+    }
+
+    @Transactional(propagation = Propagation.MANDATORY)
+    public void postUpdated(UUID postId, UUID previousCategoryId) {
+        var payload = previousCategoryId == null
+                ? postPayloadAssembler.assemble(postId)
+                : postPayloadAssembler.assemble(postId, previousCategoryId);
         eventPublisher.publishPostUpdated(payload);
-        readModelsAfterCommit.postUpdated(postId, payload.aggregateVersion());
+        readModelsAfterCommit.postUpdated(
+                postId,
+                payload.previousCategoryId(),
+                payload.categoryId(),
+                payload.aggregateVersion()
+        );
     }
 
     @Transactional(propagation = Propagation.MANDATORY)

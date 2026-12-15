@@ -95,9 +95,11 @@ public class PostHotFeedProjectionKafkaListener {
         applicationService.project(new PostHotFeedProjectionApplicationService.ProjectPostHotFeedCommand(
                 postId,
                 null,
+                null,
                 event.eventId(),
                 event.version(),
                 PostProjectionVersionLane.SOCIAL,
+                false,
                 false
         ));
     }
@@ -136,10 +138,12 @@ public class PostHotFeedProjectionKafkaListener {
         return new PostHotFeedProjectionApplicationService.ProjectPostHotFeedCommand(
                 payload.postId(),
                 payload.categoryId(),
+                payload.previousCategoryId(),
                 event.eventId(),
                 versionSource.version(),
                 versionSource.lane(),
-                terminalDeletion
+                terminalDeletion,
+                true
         );
     }
 
@@ -154,11 +158,13 @@ public class PostHotFeedProjectionKafkaListener {
         return new PostHotFeedProjectionApplicationService.ProjectPostHotFeedCommand(
                 payload.postId(),
                 null,
+                null,
                 event.eventId(),
                 postAggregateVersion > 0L ? postAggregateVersion : event.version(),
                 postAggregateVersion > 0L
                         ? PostProjectionVersionLane.POST
                         : PostProjectionVersionLane.COMMENT,
+                false,
                 false
         );
     }

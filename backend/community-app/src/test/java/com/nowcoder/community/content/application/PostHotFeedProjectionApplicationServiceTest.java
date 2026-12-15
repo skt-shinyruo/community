@@ -65,6 +65,7 @@ class PostHotFeedProjectionApplicationServiceTest {
 
         verify(postFeedCache).writeRankVersion("hot-v2");
         verify(postContentRepository).updateScore(uuid(200), 88.5, 7L);
+        verify(postFeedCache).remove(uuid(200), uuid(10), 7L);
         verifyGlobalProjection(postFeedCache, uuid(200), 0, 88.5);
         verifyBoardProjection(postFeedCache, uuid(10), uuid(200), 0, 88.5);
         verify(postCounterCache).markDirty(uuid(200));
@@ -516,7 +517,8 @@ class PostHotFeedProjectionApplicationServiceTest {
                 false
         ));
 
-        verify(postFeedCache).remove(uuid(203), null, 7L);
+        verify(postFeedCache).remove(uuid(203), uuid(13), 7L);
+        verify(postFeedCache, never()).remove(uuid(203), null, 7L);
         verifyBoardProjection(postFeedCache, uuid(13), uuid(203), 0, 18.0);
     }
 
@@ -803,8 +805,102 @@ class PostHotFeedProjectionApplicationServiceTest {
                 false
         ));
 
+        verify(postFeedCache).remove(uuid(202), uuid(12), 7L);
+        verify(postFeedCache, never()).remove(uuid(202), null, 7L);
         verifyGlobalProjection(postFeedCache, uuid(202), 0, 31.0);
         verifyBoardProjection(postFeedCache, uuid(12), uuid(202), 0, 31.0);
+        verify(postSummaryCache).evictAll(List.of(uuid(202)), 7L, 8L);
+        verifyNoInteractions(postDetailCache);
+    }
+
+    @Test
+    void commentProjectionShouldKeepDetailShellAndOnlyInvalidateAffectedBoard() {
+        PostContentRepository postContentRepository = mock(PostContentRepository.class);
+        SocialLikeQueryApi likeQueryPort = mock(SocialLikeQueryApi.class);
+        PostFeedCache postFeedCache = mock(PostFeedCache.class);
+        PostSummaryCache postSummaryCache = mock(PostSummaryCache.class);
+        PostDetailCache postDetailCache = mock(PostDetailCache.class);
+        PostCounterCache postCounterCache = mock(PostCounterCache.class);
+        PostHotnessDomainService postHotnessDomainService = mock(PostHotnessDomainService.class);
+        PostHotFeedProjectionApplicationService service = newService(
+                postContentRepository,
+                likeQueryPort,
+                postFeedCache,
+                postSummaryCache,
+                postDetailCache,
+                postCounterCache,
+                postHotnessDomainService,
+                policyProperties()
+        );
+
+        DiscussPost post = post(uuid(215), uuid(25), 0, 21.0);
+        when(postContentRepository.getByIdAllowDeleted(uuid(215))).thenReturn(post);
+        when(likeQueryPort.count(EntityTypes.POST, uuid(215))).thenReturn(4L);
+        when(postHotnessDomainService.recomputeScore(post, 4L)).thenReturn(27.0);
+        when(postContentRepository.updateScore(uuid(215), 27.0, 7L)).thenReturn(8L);
+
+        service.project(new ProjectPostHotFeedCommand(
+                uuid(215),
+                null,
+                null,
+                "evt-comment-created",
+                8L,
+                PostProjectionVersionLane.POST,
+                false,
+                false
+        ));
+
+        verify(postFeedCache).remove(uuid(215), uuid(25), 7L);
+        verify(postFeedCache, never()).remove(uuid(215), null, 7L);
+        verify(postSummaryCache).evictAll(List.of(uuid(215)), 7L, 8L);
+        verify(postCounterCache).markDirty(uuid(215));
+        verifyNoInteractions(postDetailCache);
+    }
+
+    @Test
+    void postUpdatedCategoryMigrationShouldClearOnlyOldAndNewBoards() {
+        PostContentRepository postContentRepository = mock(PostContentRepository.class);
+        SocialLikeQueryApi likeQueryPort = mock(SocialLikeQueryApi.class);
+        PostFeedCache postFeedCache = mock(PostFeedCache.class);
+        PostSummaryCache postSummaryCache = mock(PostSummaryCache.class);
+        PostDetailCache postDetailCache = mock(PostDetailCache.class);
+        PostCounterCache postCounterCache = mock(PostCounterCache.class);
+        PostHotnessDomainService postHotnessDomainService = mock(PostHotnessDomainService.class);
+        PostHotFeedProjectionApplicationService service = newService(
+                postContentRepository,
+                likeQueryPort,
+                postFeedCache,
+                postSummaryCache,
+                postDetailCache,
+                postCounterCache,
+                postHotnessDomainService,
+                policyProperties()
+        );
+
+        UUID oldBoardId = uuid(26);
+        UUID newBoardId = uuid(27);
+        DiscussPost post = post(uuid(216), newBoardId, 0, 18.0);
+        when(postContentRepository.getByIdAllowDeleted(uuid(216))).thenReturn(post);
+        when(likeQueryPort.count(EntityTypes.POST, uuid(216))).thenReturn(3L);
+        when(postHotnessDomainService.recomputeScore(post, 3L)).thenReturn(24.0);
+        when(postContentRepository.updateScore(uuid(216), 24.0, 7L)).thenReturn(8L);
+
+        service.project(new ProjectPostHotFeedCommand(
+                uuid(216),
+                newBoardId,
+                oldBoardId,
+                "evt-post-migrated",
+                9L,
+                PostProjectionVersionLane.POST,
+                false,
+                true
+        ));
+
+        verify(postFeedCache).remove(uuid(216), oldBoardId, 7L);
+        verify(postFeedCache).remove(uuid(216), newBoardId, 7L);
+        verify(postFeedCache, never()).remove(uuid(216), null, 7L);
+        verifyBoardProjection(postFeedCache, newBoardId, uuid(216), 0, 24.0);
+        verify(postDetailCache).evict(uuid(216), 7L);
     }
 
     @Test
@@ -842,7 +938,9 @@ class PostHotFeedProjectionApplicationServiceTest {
                 false
         ));
 
-        verify(postFeedCache).remove(uuid(204), null, 7L);
+        verify(postFeedCache).remove(uuid(204), uuid(14), 7L);
+        verify(postFeedCache).remove(uuid(204), uuid(99), 7L);
+        verify(postFeedCache, never()).remove(uuid(204), null, 7L);
         verifyBoardProjection(postFeedCache, uuid(14), uuid(204), 0, 25.0);
     }
 
@@ -882,7 +980,8 @@ class PostHotFeedProjectionApplicationServiceTest {
         ));
 
         verify(postFeedCache).writeRankVersion("hot-v2");
-        verify(postFeedCache).remove(uuid(205), null, 7L);
+        verify(postFeedCache).remove(uuid(205), uuid(15), 7L);
+        verify(postFeedCache, never()).remove(uuid(205), null, 7L);
         verifyGlobalProjection(postFeedCache, uuid(205), 0, 51.0);
         verifyBoardProjection(postFeedCache, uuid(15), uuid(205), 0, 51.0);
         verify(postCounterCache).markDirty(uuid(205));

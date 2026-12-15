@@ -90,6 +90,8 @@ feed HTTP 列表使用 opaque cursor：`FeedReadApplicationService` 读全局/�
 
 关注流由 `FollowFeedReadApplicationService` 处理：必须登录，最多向 social 查询 `200` 个 followee，以 `createTime + postId` 游标读取最近可见帖子；页面缓存不是关注关系或帖子事实。
 
+帖子详情缓存只保存帖子壳（正文、标题、分类、标签等），详情读取在 shell 上叠加权威 counter 与当前查看者点赞/收藏状态。因此点赞、评论创建/编辑/删除都不淘汰 detail shell；只有帖子正文编辑/治理变更和删除才失效或 terminal fence detail。feed 投影与 after-commit callback 都只清理 global 和受影响板块，分类迁移同时清理旧、新板块，不再扫描全部分类 fan-out。
+
 `CacheTtlPolicy` 对 summary、detail、comment page 和 follow page 使用稳定抖动：以 cache key 的 CRC32 在 `0..ttlJitterSeconds` 取偏移并加到基础 TTL，同一个 key 的 TTL 可重复，批量 key 不会同刻过期。当前代码默认基础 TTL 分别为 `300s`、`300s`、`120s`、`60s`，jitter 为 `60s`；非正基础 TTL 收敛到 `1s`。
 
 ### 热度、预热与 Counter
@@ -104,7 +106,7 @@ score  = log10(max(weight, 1)) + daysSince(2014-08-01 UTC)
        + (top ? 1_000_000 : 0)
 ```
 
-terminal deletion 不等待帖子删除状态对当前数据库读取可见，也不读取帖子、点赞数或重算 score；guard 接受后直接从 feed、summary 和 detail projection 移除帖子。feed 删除覆盖 global、事件 payload board 与删除时全部 category board，并按 board ID 去重。每个 sink 在删除时同时写 7 天 fence；保护窗口内，即使一个旧普通投影已通过 guard `CURRENT`、lease 随后过期，它的 feed upsert、summary put 和 detail put 仍会在 sink 内被原子拒绝。普通 cache 淘汰不会创建或清除 terminal fence。
+terminal deletion 不等待帖子删除状态对当前数据库读取可见，也不读取帖子、点赞数或重算 score；guard 接受后直接从 feed、summary 和 detail projection 移除帖子。feed 删除只覆盖 global 和受影响板块（事件 payload board / 当前 board），由调用方枚举旧/新板块，不扫描全部 category。每个 sink 在删除时同时写 7 天 fence；保护窗口内，即使一个旧普通投影已通过 guard `CURRENT`、lease 随后过期，它的 feed upsert、summary put 和 detail put 仍会在 sink 内被原子拒绝。普通 cache 淘汰不会创建或清除 terminal fence。
 
 即使删除事件 version 小于 post lane 已提交 version，它仍可提交 tombstone，同时 version 保持两者最大值；7 天 tombstone 随后压制保护窗口内的普通投影，重复删除按 event/tombstone 幂等返回。任一 sink fence 写入异常都会传播，application 在 `finally` abort guard attempt，且不会注册 after-transaction commit；只有全部 sink fence 成功后才允许提交 guard tombstone。超过 7 天的 replay 必须先回源 owner 当前事实并重建投影，不能直接恢复旧 cache writer。
 
@@ -195,7 +197,7 @@ Complete upload：
 9. 释放已从正文移除的媒体资源引用。
 10. 替换标签。
 11. `PostIntegrationEventPublisher` 以成功写入后的聚合版本在当前事务写 `PostUpdated` contract event outbox。
-12. 事务提交后在请求线程立即淘汰本域 feed / summary / detail cache；`PostUpdated` 事件仍经 `content.events` 触发 hot-feed 投影重算和失败追平。
+12. 事务提交后在请求线程立即淘汰本域 feed（global + 旧/新板块）、summary / detail cache；`PostUpdated` 事件携带 previousCategoryId 经 `content.events` 触发 hot-feed 投影重算和同样范围的失败追平。
 
 作者删除：
 

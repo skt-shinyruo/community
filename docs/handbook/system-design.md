@@ -148,7 +148,7 @@ social 严格互动链固定使用数据库；其 contract event 固定通过 `e
 
 hot-feed guard 让新 Post event 与携带 `postAggregateVersion` 的 comment event 共享 `post` lane，从而按同一个 Post 单调时钟判旧；legacy Post、缺少该字段的 legacy comment 和 social 信号只按 event ID 去重，不把 epoch timestamp 当作水位。所有普通事件都在每帖锁内回源当前 Post/like 事实重算，因此跨 topic 到达顺序和节点时钟回拨不会改变最终 score。`PostDeleted` 另外建立有界 tombstone，普通投影在保护窗口内不能把已删除内容写回；Redis feed 以 `(aggregateVersion, scoreVersion)` 字典序拒绝旧预热快照覆盖新排名。
 
-帖子更新和删除在 owner 事务提交后立即执行本域 feed / summary / detail 失效，不等待 outbox 经 Kafka 回环；Kafka 投影仍负责跨实例最终追平和失败后的重试。更新执行普通失效，删除执行带保护窗口的 terminal eviction。
+帖子更新和删除在 owner 事务提交后立即执行本域 feed / summary / detail 失效，不等待 outbox 经 Kafka 回环；Kafka 投影仍负责跨实例最终追平和失败后的重试。更新执行普通失效，分类迁移同时清理旧/新板块，删除执行带保护窗口的 terminal eviction。点赞和评论只更新 counter / summary 与受影响板块的 feed，不淘汰帖子详情壳缓存；详情读取始终用 counter 和 view 状态 overlay 覆盖点赞数、评论数、当前用户点赞与收藏状态，因此连续详情读取仍命中 shell。owner callback 与 Kafka 投影都只处理 global 和受影响板块，不做全分类 fan-out。
 
 因此“HTTP 成功”不等于“所有投影完成”。业务读模型若可能延迟，应提供补偿或明确 best-effort 语义。
 

@@ -1,13 +1,11 @@
 import { expect, test } from '../fixtures/test'
 import { accounts } from '../fixtures/accounts'
-import { loginViaUi } from '../fixtures/auth'
+import { authStatePath } from '../fixtures/auth'
 import { gotoHash } from '../fixtures/helpers'
 
-test.describe.serial('wallet product flow @regression', () => {
-  test.beforeEach(async ({ page }) => {
-    await loginViaUi(page, accounts.aaa)
-  })
+test.use({ storageState: authStatePath('aaa'), authAccount: 'aaa' })
 
+test.describe.serial('wallet product flow @regression', () => {
   test('wallet page loads, test-credit grant succeeds, and transfer succeeds @regression', async ({ page }) => {
     await gotoHash(page, '/wallet')
     await expect(page.getByText('积分钱包').first()).toBeVisible()

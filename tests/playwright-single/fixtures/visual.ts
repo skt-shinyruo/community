@@ -1,7 +1,6 @@
 import { fileURLToPath } from 'node:url'
 import { expect, type Page, type TestInfo } from '@playwright/test'
 import { accounts } from './accounts'
-import { loginViaUi } from './auth'
 import { gotoHash } from './helpers'
 
 const visualStylePath = fileURLToPath(new URL('./visual.css', import.meta.url))
@@ -31,7 +30,10 @@ export async function authenticateVisualPage(
   page: Page,
   overrides: { noticeSummary?: unknown; imUnreadSummary?: unknown } = {}
 ): Promise<void> {
-  await mockResult(page, '/api/auth/login', { accessToken: 'visual-access-token' })
+  await page.addInitScript(() => {
+    localStorage.setItem('community.session.hint', '1')
+  })
+  await mockResult(page, '/api/auth/refresh', { accessToken: 'visual-access-token' })
   await mockResult(page, '/api/auth/me', {
     userId: accounts.aaa.userId,
     username: accounts.aaa.username,
@@ -44,7 +46,8 @@ export async function authenticateVisualPage(
   // 壳层未读角标的固定数据源：默认零未读，需要角标覆盖的用例通过 overrides 固定计数。
   await mockResult(page, '/api/notices/summary', overrides.noticeSummary ?? [])
   await mockResult(page, '/api/im/unread/summary*', overrides.imUnreadSummary ?? { rooms: [], conversations: [] })
-  await loginViaUi(page, accounts.aaa)
+  await gotoHash(page, '/posts')
+  await expect(page.getByText(accounts.aaa.username).first()).toBeVisible()
 }
 
 export async function openVisualPage(page: Page, route: string, visibleText: string): Promise<void> {

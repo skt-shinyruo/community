@@ -1,6 +1,6 @@
 import { expect, test } from '../fixtures/test'
 import { accounts } from '../fixtures/accounts'
-import { loginViaUi } from '../fixtures/auth'
+import { authStatePath, loginViaUi } from '../fixtures/auth'
 import { appUrl, expectFrontendReachable, expectGatewayHealthy, gotoHash } from '../fixtures/helpers'
 
 test.describe('single smoke @smoke @regression', () => {
@@ -28,5 +28,15 @@ test.describe('single smoke @smoke @regression', () => {
     await page.goto(appUrl('/auth/login'))
     await expect(page.getByText('登录').first()).toBeVisible()
     await expect(page.getByRole('textbox', { name: '用户名', exact: true })).toBeVisible()
+  })
+})
+
+test.describe('reused auth state', () => {
+  test.use({ storageState: authStatePath('aaa'), authAccount: 'aaa' })
+
+  test('aaa opens protected wallet without UI login @smoke @regression', async ({ page }) => {
+    await gotoHash(page, '/wallet')
+    await expect(page.getByText('积分钱包').first()).toBeVisible()
+    await expect(page.getByText(accounts.aaa.username).first()).toBeVisible()
   })
 })

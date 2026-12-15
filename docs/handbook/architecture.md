@@ -259,6 +259,8 @@ ArchUnit 守卫直接表达危险依赖，不为已经清零的迁移例外保�
 
 ## Architecture Verification
 
+PR CI runs the backend reactor once from `quality.yml` (`mvn verify`); that reactor's Surefire run includes every `*ArchTest`, so architecture guardrails are not repeated in a separate workflow. An ArchUnit violation still fails the backend job.
+
 Use the Maven reactor form when validating architecture rules from a fresh checkout or after changing shared modules (`-Dsurefire.failIfNoSpecifiedTests=false` keeps upstream modules without arch tests from failing on an empty match):
 
 ```bash

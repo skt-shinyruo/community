@@ -38,6 +38,7 @@
 - `community-oss/`：对象存储 owner
 - `community-oss-client/`：`community-oss` 的 typed client
 - `community-common/`：9 个 `common-*` 模块：错误协议、安全、Web、幂等、outbox、JSON、Kafka 等共享基础设施
+- `community-test-support/`：仅测试依赖的共享 Testcontainers 容器与 schema 隔离辅助
 
 ## 仓库级入口
 - 部署与 compose：`../deploy/`

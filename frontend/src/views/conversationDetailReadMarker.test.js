@@ -1,5 +1,3 @@
-// @vitest-environment jsdom
-
 import { createPinia, setActivePinia } from 'pinia'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { markImConversationRead, getImUnreadSummary } from '../api/services/imCoreChatService'

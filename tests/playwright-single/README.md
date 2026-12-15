@@ -19,7 +19,8 @@ tests/playwright-single/
 ├── playwright.config.ts         # 浏览器、超时、报告、失败产物和测试筛选配置
 ├── fixtures/
 │   ├── accounts.ts               # 本地测试账号、固定用户 ID 与环境变量覆盖方式
-│   ├── auth.ts                   # 通过 UI 登录及浏览器 storage state 辅助方法
+│   ├── auth.ts                   # UI 登录、storage state 复用与账号切换辅助方法
+│   ├── global-setup.ts           # 全局登录一次并写入 .auth/*.json storage state
 │   ├── helpers.ts                # URL、健康检查、页面跳转和常用断言辅助方法
 │   └── test-data.ts              # 带运行时间戳的测试数据生成器
 ├── tests/
@@ -123,7 +124,7 @@ npm --prefix tests/playwright-single run test:visual
 
 | 文件 | 验证内容 | 会产生的状态 |
 | --- | --- | --- |
-| `00-smoke.spec.ts` | 前端首页可访问、Gateway 健康状态为 `UP`、匿名帖子页可打开、匿名访问钱包会跳转登录页、`aaa` 可通过 UI 登录并创建 storage state、登录页可直接访问。 | 会创建 `.auth/aaa.json` 以验证 storage state 写入。 |
+| `00-smoke.spec.ts` | 前端首页可访问、Gateway 健康状态为 `UP`、匿名帖子页可打开、匿名访问钱包会跳转登录页、`aaa` 可通过 UI 登录、登录页可直接访问、复用 storage state 可直接打开受保护钱包页。 | 无预期业务数据写入。 |
 | `01-auth.spec.ts` | `aaa`、`bbb`、`admin` 三个账号均可通过 UI 登录和退出；注册页和找回密码页可渲染，空提交能显示校验提示。 | 无预期业务数据写入。 |
 | `02-community.spec.ts` | `aaa` 发帖、添加标签、查看详情、点赞、收藏和评论；个人页、关注/粉丝、通知、评论通知和设置页可打开。 | 新帖子、标签关联、点赞、收藏和评论。 |
 | `03-wallet.spec.ts` | `aaa` 的钱包页可打开，领取 1 个测试积分成功，并向 `bbb` 转账 1 积分成功。 | 本地验收配额、账户余额和钱包流水发生变化。 |
@@ -131,11 +132,18 @@ npm --prefix tests/playwright-single run test:visual
 | `05-drive.spec.ts` | `bbb` 创建、重命名、删除目录；生成带提取码的公开分享链接，刷新后确认分享仍存在并撤销。 | 网盘目录、回收站记录和已撤销分享记录。 |
 | `06-admin.spec.ts` | 普通用户访问用户管理会跳转 `403`；管理员可见治理菜单、统计、用户管理、钱包后台和争议裁定入口，并可打开统计和治理页面。 | 无预期业务数据写入。 |
 | `07-im.spec.ts` | `bbb` 打开消息页，验证 IM 会话分页接口返回成功并渲染空状态或会话列表。 | 无预期业务数据写入。 |
-| `08-visual.spec.ts` | 固定 1440×900、compact、light/dark 环境，覆盖登录、社区核心页、系统状态页、Account、Inbox、Drive、Wallet 和 Market 基线。动态时间、头像、列表数据和壳层未读角标计数通过稳定样式或浏览器边界 fixture 固定。 | 只执行 UI 登录，不写业务数据。 |
+| `08-visual.spec.ts` | 固定 1440×900、compact、light/dark 环境，覆盖登录、社区核心页、系统状态页、Account、Inbox、Drive、Wallet 和 Market 基线。动态时间、头像、列表数据和壳层未读角标计数通过稳定样式或浏览器边界 fixture 固定。 | 通过 mock 会话 bootstrap 固定登录态，不写业务数据。 |
 
 `fixtures/test-data.ts` 会为会写入系统的数据附加时间戳，例如帖子标题、虚拟
 商品、订单库存和网盘目录。这样多次运行通常不会因名称冲突而失败，但不会清空
 已有数据。
+
+## 认证状态复用
+
+`globalSetup` 在整套测试开始前只通过 UI 登录一次 `aaa` / `bbb` / `admin`，将 refresh cookie 与 localStorage session hint 写入 `.auth/<account>.json`。
+产品用例通过 Playwright `storageState` 直接复用登录态；需要切换账号的用例调用 `useAccount` 应用对应的 storage state。
+refresh token 每次静默刷新都会轮换，fixture 在每个测试结束后把最新 storage state 写回对应 `.auth` 文件，所以状态文件只在单 worker 顺序执行下共享（默认 `PW_WORKERS=1`）。
+只有 `00-smoke` 的 UI 登录与 `01-auth` 的登录/退出用例仍显式走 UI 登录。
 
 ## 错误审计
 

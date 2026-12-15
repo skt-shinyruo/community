@@ -66,6 +66,16 @@ mvn test -pl :community-app -Dtest=IdempotencyGuardSerializationFailureTest
 `ElasticsearchStackCompatibilityTest` 使用 Maven 实际解析的 Java Client 版本启动同版本临时 Elasticsearch，
 验证真实 `cluster.health` 协议；Compose 契约组中的 `elasticsearch_stack_contract.sh` 再保证镜像与该版本一致。
 
+### 共享 Testcontainers 与测试数据隔离
+
+同镜像容器按测试套件共享，测试类不再各自声明 `@Container`：
+
+- MySQL：`community-test-support` 的 `SharedMySqlContainer` 只启动一个 `mysql:8.0` 容器；各 suite 通过独立 schema 隔离（`community_drive_space`、`community_subject_contract`、`community_oss`、`im_core`），不共享表。
+- Redis：`SharedRedisContainer` 只启动一个 `redis:7-alpine` 容器；每次取 template 都带唯一 `test:<class>:<nonce>:` key 前缀，不依赖全局 `FLUSHDB`。
+- Elasticsearch：`SharedElasticsearchContainer` 只启动一个与 Maven 解析 Java Client 同版本的容器，测试通过固定别名清理并准备自己的索引。
+
+CI 的 `Repository Quality / Backend reactor` 设置 `TESTCONTAINERS_REUSE_ENABLE=true`，同一个 PR 的单个后端 reactor 内 MySQL 容器跨 Maven 模块 JVM 复用，任务结束统一清理残留 Testcontainers 容器。本地默认不开启 reuse 时容器随当前测试 JVM 退出被回收；需要跨模块复用时显式导出 `TESTCONTAINERS_REUSE_ENABLE=true`。新增 Testcontainers 集成测试应复用上述共享容器与隔离方式，而不是重新拉取同镜像容器。
+
 ## 架构守卫测试
 
 ArchUnit 测试位于：
@@ -90,6 +100,8 @@ backend/community-app/src/test/java/com/nowcoder/community/app/arch
 cd backend
 mvn test -pl :community-app -am -Dtest='*ArchTest' -Dsurefire.failIfNoSpecifiedTests=false
 ```
+
+PR CI 只运行一次后端 reactor：`quality.yml` 的 `Backend reactor` 执行 `mvn verify`，其中 Surefire 已包含全部 `*ArchTest`，因此独立的架构 workflow 已移除，不为守卫测试重复构建或重复执行 reactor。ArchUnit 违规仍会直接使该 job 失败。
 
 ## 可靠性关键测试
 
@@ -173,6 +185,8 @@ npm test -- src/views/marketState.test.js src/views/walletState.test.js
 npm test -- src/components/ui/UiModal.test.js src/components/ui/UiModalConfirm.test.js src/components/ui/UiSkeleton.test.js src/components/ui/loading-states.test.js
 ```
 
+`frontend/vite.config.js` 已将 Vitest 默认环境设为 `jsdom`，组件与视图测试不再重复写 `// @vitest-environment jsdom`；只有必须跑在 Node 环境的测试文件才显式声明 `// @vitest-environment node`。
+
 前端测试分工：
 
 - `router/*.test.js`：路由注册、导航权限、posts query 语义。
@@ -196,7 +210,7 @@ tests/playwright-single
 ```
 
 它面向已经启动的 `single` 拓扑，默认访问 `http://localhost:12881` 和
-`http://localhost:12880`。常用命令：
+`http://localhost:12880`。Playwright `globalSetup` 每次运行通过 UI 登录一次 `aaa` / `bbb` / `admin`，把 refresh cookie 与 session hint 写入被 git 忽略的 `.auth/*.json`；smoke/regression/visual 用例复用这些 storage state，并在每个测试结束时回写轮换后的 refresh token，不再由每个 spec 重复走 UI 登录。只有认证用例本身（`00-smoke` 的 UI 登录、`01-auth` 的登录/退出）保留 UI 登录路径。常用命令：
 
 ```bash
 ./deploy/deployment.sh up --stack single --no-observability -- --wait --wait-timeout 120

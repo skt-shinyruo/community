@@ -8,52 +8,29 @@ import com.nowcoder.community.search.domain.model.PostSearchDocument;
 import com.nowcoder.community.search.domain.model.PostSearchHit;
 import com.nowcoder.community.search.domain.model.PostSearchQuery;
 import com.nowcoder.community.search.infrastructure.persistence.dataobject.EsPostDocument;
+import com.nowcoder.community.support.SharedElasticsearchContainer;
 import org.junit.jupiter.api.Test;
 import org.springframework.data.elasticsearch.client.elc.ElasticsearchTemplate;
 import org.springframework.data.elasticsearch.client.elc.NativeQuery;
 import org.springframework.data.elasticsearch.core.ElasticsearchOperations;
 import org.springframework.data.elasticsearch.core.mapping.IndexCoordinates;
 import org.springframework.data.elasticsearch.core.query.DeleteQuery;
-import org.testcontainers.containers.GenericContainer;
-import org.testcontainers.containers.wait.strategy.Wait;
-import org.testcontainers.junit.jupiter.Container;
-import org.testcontainers.junit.jupiter.Testcontainers;
-import org.testcontainers.utility.DockerImageName;
 
 import java.io.IOException;
 import java.net.URI;
 import java.time.Clock;
-import java.time.Duration;
 import java.time.Instant;
 import java.util.List;
-import java.util.Objects;
 import java.util.UUID;
 
 import static com.nowcoder.community.support.TestUuids.uuid;
 import static org.assertj.core.api.Assertions.assertThat;
 
-@Testcontainers
 class ElasticsearchPostSearchRepositoryIntegrationTest {
-
-    private static final String CLIENT_VERSION = Objects.requireNonNull(
-            System.getProperty("elasticsearch.client.version"),
-            "Maven Surefire must provide elasticsearch.client.version"
-    );
-
-    @Container
-    private static final GenericContainer<?> ELASTICSEARCH = new GenericContainer<>(
-            DockerImageName.parse("docker.elastic.co/elasticsearch/elasticsearch:" + CLIENT_VERSION)
-    )
-            .withEnv("discovery.type", "single-node")
-            .withEnv("xpack.security.enabled", "false")
-            .withEnv("ES_JAVA_OPTS", "-Xms256m -Xmx256m")
-            .withExposedPorts(9200)
-            .waitingFor(Wait.forHttp("/_cluster/health").forStatusCode(200))
-            .withStartupTimeout(Duration.ofMinutes(2));
 
     @Test
     void hyphenatedTitleIsFoundByAnalyzedMatch() throws IOException {
-        try (SearchStack stack = SearchStack.open(ELASTICSEARCH)) {
+        try (SearchStack stack = SearchStack.open()) {
             UUID postId = uuid(217);
             stack.save(post(
                     postId,
@@ -72,7 +49,7 @@ class ElasticsearchPostSearchRepositoryIntegrationTest {
 
     @Test
     void titleTokenAndBodyOnlyWordEachFindThePost() throws IOException {
-        try (SearchStack stack = SearchStack.open(ELASTICSEARCH)) {
+        try (SearchStack stack = SearchStack.open()) {
             UUID postId = uuid(218);
             stack.save(post(
                     postId,
@@ -98,7 +75,7 @@ class ElasticsearchPostSearchRepositoryIntegrationTest {
 
     @Test
     void emptyKeywordMatchesAllActivePostsAndStillAppliesTaxonomyFilters() throws IOException {
-        try (SearchStack stack = SearchStack.open(ELASTICSEARCH)) {
+        try (SearchStack stack = SearchStack.open()) {
             UUID inCategory = uuid(219);
             UUID otherCategory = uuid(220);
             UUID deleted = uuid(221);
@@ -164,8 +141,8 @@ class ElasticsearchPostSearchRepositoryIntegrationTest {
             this.repository = repository;
         }
 
-        private static SearchStack open(GenericContainer<?> elasticsearch) {
-            URI endpoint = URI.create("http://" + elasticsearch.getHost() + ":" + elasticsearch.getMappedPort(9200));
+        private static SearchStack open() {
+            URI endpoint = SharedElasticsearchContainer.endpoint();
             Rest5Client restClient = Rest5Client.builder(endpoint).build();
             Rest5ClientTransport transport = new Rest5ClientTransport(restClient, new JacksonJsonpMapper());
             ElasticsearchOperations operations = new ElasticsearchTemplate(new ElasticsearchClient(transport));

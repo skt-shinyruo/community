@@ -1,14 +1,12 @@
 import { expect, test } from '../fixtures/test'
 import { accounts } from '../fixtures/accounts'
-import { loginViaUi } from '../fixtures/auth'
+import { authStatePath } from '../fixtures/auth'
 import { gotoHash } from '../fixtures/helpers'
 import { data } from '../fixtures/test-data'
 
-test.describe.serial('community product flow @regression', () => {
-  test.beforeEach(async ({ page }) => {
-    await loginViaUi(page, accounts.aaa)
-  })
+test.use({ storageState: authStatePath('aaa'), authAccount: 'aaa' })
 
+test.describe.serial('community product flow @regression', () => {
   test('post creation, detail, like, bookmark, and comment work @regression', async ({ page }) => {
     await gotoHash(page, '/posts')
     await page.locator('.posts-feed-compose-strip').click()

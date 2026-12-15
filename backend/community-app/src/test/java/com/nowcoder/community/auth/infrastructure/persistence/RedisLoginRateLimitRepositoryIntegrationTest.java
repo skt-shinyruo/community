@@ -1,12 +1,9 @@
 package com.nowcoder.community.auth.infrastructure.persistence;
 
+import com.nowcoder.community.support.SharedRedisContainer;
 import org.junit.jupiter.api.Test;
 import org.springframework.data.redis.connection.lettuce.LettuceConnectionFactory;
 import org.springframework.data.redis.core.StringRedisTemplate;
-import org.testcontainers.containers.GenericContainer;
-import org.testcontainers.junit.jupiter.Container;
-import org.testcontainers.junit.jupiter.Testcontainers;
-import org.testcontainers.utility.DockerImageName;
 
 import java.util.ArrayList;
 import java.util.List;
@@ -16,17 +13,11 @@ import java.util.concurrent.TimeUnit;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
-@Testcontainers
 class RedisLoginRateLimitRepositoryIntegrationTest {
 
-    private static final int REDIS_PORT = 6379;
     private static final String FAILURE_KEY = "auth:login:fail:user:alice";
     private static final String LEASE_KEY =
             "auth:login:inflight:{auth:login:fail:user:alice}:auth:login:fail:user:alice";
-
-    @Container
-    private static final GenericContainer<?> REDIS = new GenericContainer<>(DockerImageName.parse("redis:7-alpine"))
-            .withExposedPorts(REDIS_PORT);
 
     @Test
     void committedFailuresAndInFlightChecksShouldShareOneAtomicBudget() {
@@ -171,17 +162,10 @@ class RedisLoginRateLimitRepositoryIntegrationTest {
     }
 
     private static LettuceConnectionFactory connectionFactory() {
-        LettuceConnectionFactory factory = new LettuceConnectionFactory(
-                REDIS.getHost(),
-                REDIS.getMappedPort(REDIS_PORT)
-        );
-        factory.afterPropertiesSet();
-        return factory;
+        return SharedRedisContainer.connectionFactory();
     }
 
     private static StringRedisTemplate redisTemplate(LettuceConnectionFactory connectionFactory) {
-        StringRedisTemplate template = new StringRedisTemplate(connectionFactory);
-        template.afterPropertiesSet();
-        return template;
+        return SharedRedisContainer.template(connectionFactory, RedisLoginRateLimitRepositoryIntegrationTest.class);
     }
 }

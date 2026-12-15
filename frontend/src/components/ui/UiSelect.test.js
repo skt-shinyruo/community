@@ -1,5 +1,3 @@
-// @vitest-environment jsdom
-
 import { DOMWrapper, mount } from '@vue/test-utils'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { nextTick } from 'vue'

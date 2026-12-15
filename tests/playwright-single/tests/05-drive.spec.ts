@@ -1,14 +1,11 @@
 import { expect, test } from '../fixtures/test'
-import { accounts } from '../fixtures/accounts'
-import { loginViaUi } from '../fixtures/auth'
+import { authStatePath } from '../fixtures/auth'
 import { gotoHash, webBaseUrl } from '../fixtures/helpers'
 import { data } from '../fixtures/test-data'
 
-test.describe.serial('drive product flow @regression', () => {
-  test.beforeEach(async ({ page }) => {
-    await loginViaUi(page, accounts.bbb)
-  })
+test.use({ storageState: authStatePath('bbb'), authAccount: 'bbb' })
 
+test.describe.serial('drive product flow @regression', () => {
   test('folder create, rename, delete, and retained share verification work @regression', async ({ page }) => {
     await gotoHash(page, '/drive')
     await page.getByRole('button', { name: '新建文件夹' }).click()

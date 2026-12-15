@@ -1,14 +1,11 @@
 package com.nowcoder.community.auth.infrastructure.persistence;
 
+import com.nowcoder.community.support.SharedRedisContainer;
 import com.nowcoder.community.auth.domain.model.PreparedRegistrationDraft;
 import com.nowcoder.community.common.json.JacksonJsonCodec;
 import org.junit.jupiter.api.Test;
 import org.springframework.data.redis.connection.lettuce.LettuceConnectionFactory;
 import org.springframework.data.redis.core.StringRedisTemplate;
-import org.testcontainers.containers.GenericContainer;
-import org.testcontainers.junit.jupiter.Container;
-import org.testcontainers.junit.jupiter.Testcontainers;
-import org.testcontainers.utility.DockerImageName;
 
 import java.time.Duration;
 import java.time.Instant;
@@ -16,14 +13,7 @@ import java.util.UUID;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
-@Testcontainers
 class RedisRegistrationDraftRepositoryIntegrationTest {
-
-    private static final int REDIS_PORT = 6379;
-
-    @Container
-    private static final GenericContainer<?> REDIS = new GenericContainer<>(DockerImageName.parse("redis:7-alpine"))
-            .withExposedPorts(REDIS_PORT);
 
     @Test
     void activatedMarkerShouldReplaceSensitiveDraftAndRetainTheLongerStateHorizon() {
@@ -56,16 +46,11 @@ class RedisRegistrationDraftRepositoryIntegrationTest {
     }
 
     private static LettuceConnectionFactory connectionFactory() {
-        LettuceConnectionFactory factory = new LettuceConnectionFactory(
-                REDIS.getHost(), REDIS.getMappedPort(REDIS_PORT));
-        factory.afterPropertiesSet();
-        return factory;
+        return SharedRedisContainer.connectionFactory();
     }
 
     private static StringRedisTemplate redisTemplate(LettuceConnectionFactory connectionFactory) {
-        StringRedisTemplate template = new StringRedisTemplate(connectionFactory);
-        template.afterPropertiesSet();
-        return template;
+        return SharedRedisContainer.template(connectionFactory, RedisRegistrationDraftRepositoryIntegrationTest.class);
     }
 
     private static PreparedRegistrationDraft draft(UUID userId) {

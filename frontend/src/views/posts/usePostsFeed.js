@@ -1,4 +1,4 @@
-import { computed, onMounted, reactive, ref, watch } from 'vue'
+import { computed, onBeforeUnmount, onMounted, reactive, ref, triggerRef, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { useAuthStore } from '../../stores/auth'
 import { identityScope } from '../../stores/identityScope'
@@ -14,7 +14,15 @@ import {
   resolvePostsFeedPlan,
   serializePostsRouteQuery
 } from '../postsViewState'
-import { getPostReadAt, getPostsListBaselineAt, markPostRead, touchPostsListSeen } from '../../utils/readTracker'
+import {
+  getPostReadAt,
+  getPostsReadStorageKey,
+  loadPostsReadSnapshot,
+  markPostRead,
+  parsePostsReadSnapshot,
+  touchPostsListSeenSnapshot
+} from '../../utils/readTracker'
+import { formatTime, formatTimeAgo } from '../../utils/time'
 import { mergeAppendedById } from '../../utils/mergeById'
 import { normalizeOpaqueId } from '../../utils/opaqueId'
 import { useTaxonomyStore } from '../../stores/taxonomy'
@@ -84,6 +92,7 @@ export function usePostsFeed() {
   const authed = computed(() => !!auth.accessToken)
   const me = computed(() => auth.me || {})
   const readIdentityId = computed(() => normalizeOpaqueId(auth.identityUserId) || 'anonymous')
+  const readSnapshot = ref(loadPostsReadSnapshot({ identityId: readIdentityId.value }))
   const postMetaCache = usePostMetaCacheStore()
 
   const routeQuery = computed(() => parsePostsRouteQuery(route.query))
@@ -174,6 +183,38 @@ export function usePostsFeed() {
   let touchedLatestIdentity = ''
 
   let lastLoadToken = 0
+
+  function syncSeenBaselineForIdentity({ touch = false } = {}) {
+    const identityId = readIdentityId.value
+    if (touch && touchedLatestIdentity !== identityId) {
+      touchedLatestIdentity = identityId
+      const result = touchPostsListSeenSnapshot({
+        identityId,
+        snapshot: readSnapshot.value,
+        now: Date.now()
+      })
+      readSnapshot.value = result.snapshot
+      seenBaselineAt.value = result.baseline
+      return
+    }
+    const prev = Number(readSnapshot.value?.lastSeenAt || 0)
+    seenBaselineAt.value = prev > 0 ? prev : Date.now()
+  }
+
+  function onReadStorage(event) {
+    const identityId = readIdentityId.value
+    const key = event?.key
+    if (key != null && key !== getPostsReadStorageKey(identityId)) return
+    const prevLastSeenAt = Number(readSnapshot.value?.lastSeenAt || 0)
+    const next = typeof event?.newValue === 'string'
+      ? parsePostsReadSnapshot(event.newValue)
+      : loadPostsReadSnapshot({ identityId })
+    readSnapshot.value = next
+    const nextLastSeenAt = Number(next?.lastSeenAt || 0)
+    if (nextLastSeenAt !== prevLastSeenAt) {
+      seenBaselineAt.value = nextLastSeenAt > 0 ? nextLastSeenAt : Date.now()
+    }
+  }
 
   function toMs(v) {
     if (!v) return 0
@@ -363,14 +404,39 @@ export function usePostsFeed() {
     if (!authed.value || !p) return false
     const last = toMs(activityTime(p))
     if (!last) return false
-    const readAt = getPostReadAt(p?.id, { identityId: readIdentityId.value })
+    const readAt = getPostReadAt(p?.id, { snapshot: readSnapshot.value })
     const baseline = readAt > 0 ? readAt : seenBaselineAt.value
     return last > Number(baseline || 0)
   }
 
+  const cards = computed(() =>
+    (Array.isArray(items.value) ? items.value : []).map((p) => {
+      const activityAt = activityTime(p)
+      const activityUserIdValue = activityUserId(p)
+      const activityUserValue = activityUser(p)
+      return {
+        ...p,
+        post: p,
+        unread: isUnread(p),
+        activityTime: activityAt,
+        activityUserId: activityUserIdValue,
+        activityUser: activityUserValue,
+        createdAtTitle: formatTime(p?.createTime),
+        createdAtText: formatTimeAgo(p?.createTime),
+        activityTimeTitle: formatTime(activityAt),
+        activityTimeText: formatTimeAgo(activityAt)
+      }
+    })
+  )
+
   function openPost(p) {
     if (!p) return
-    if (authed.value) markPostRead(p?.id, { identityId: readIdentityId.value })
+    if (authed.value) {
+      readSnapshot.value = markPostRead(p?.id, {
+        identityId: readIdentityId.value,
+        snapshot: readSnapshot.value
+      })
+    }
     router.push({ name: 'postDetail', params: { postId: String(p.id) } })
   }
 
@@ -421,6 +487,9 @@ export function usePostsFeed() {
       const liked = statuses?.[pid]
       p.liked = !!liked
     }
+
+    // 补水直接写入列表对象的原始 target；显式触发列表派生视图重算。
+    triggerRef(items)
   }
 
   function scheduleHydrate(list, token) {
@@ -715,11 +784,8 @@ export function usePostsFeed() {
       composerTagSuggest.value = []
       closeComposer()
       if (!authed.value) socialPrefs.clear()
-      seenBaselineAt.value = getPostsListBaselineAt({ identityId: readIdentityId.value })
-      if (isDefaultLatestFeed.value && touchedLatestIdentity !== readIdentityId.value) {
-        touchedLatestIdentity = readIdentityId.value
-        seenBaselineAt.value = touchPostsListSeen({ identityId: readIdentityId.value })
-      }
+      readSnapshot.value = loadPostsReadSnapshot({ identityId: readIdentityId.value })
+      syncSeenBaselineForIdentity({ touch: isDefaultLatestFeed.value })
       reload()
     }
   )
@@ -742,19 +808,21 @@ export function usePostsFeed() {
     if (route.query?.boardId !== undefined) {
       router.replace({ name: 'posts', query: serializePostsRouteQuery(route.query, {}) })
     }
-    seenBaselineAt.value = getPostsListBaselineAt({ identityId: readIdentityId.value })
-    if (isDefaultLatestFeed.value && touchedLatestIdentity !== readIdentityId.value) {
-      touchedLatestIdentity = readIdentityId.value
-      seenBaselineAt.value = touchPostsListSeen({ identityId: readIdentityId.value })
+    syncSeenBaselineForIdentity({ touch: isDefaultLatestFeed.value })
+    if (typeof window !== 'undefined') {
+      window.addEventListener('storage', onReadStorage)
     }
     reload()
   })
 
-  watch(isDefaultLatestFeed, (v) => {
-    if (v && touchedLatestIdentity !== readIdentityId.value) {
-      touchedLatestIdentity = readIdentityId.value
-      seenBaselineAt.value = touchPostsListSeen({ identityId: readIdentityId.value })
+  onBeforeUnmount(() => {
+    if (typeof window !== 'undefined') {
+      window.removeEventListener('storage', onReadStorage)
     }
+  })
+
+  watch(isDefaultLatestFeed, (v) => {
+    if (v) syncSeenBaselineForIdentity({ touch: true })
   })
 
   const session = { authed, me, goLogin }
@@ -773,6 +841,7 @@ export function usePostsFeed() {
   }
   const feed = {
     items,
+    cards,
     hasNext,
     loading,
     error,

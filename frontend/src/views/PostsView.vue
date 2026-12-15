@@ -194,14 +194,14 @@
               </div>
 
               <div v-if="items.length > 0" class="posts-feed-list">
-                <template v-for="(p, idx) in items" :key="p.id">
+                <template v-for="(p, idx) in cards" :key="p.id">
                   <div v-if="shouldShowLastSeenDivider && idx === newDividerIndex" ref="lastSeenDividerRef" class="posts-last-seen-divider">
                     上次看到这里
                   </div>
 
                   <article
                     class="posts-card"
-                    :class="{ 'posts-card--unread': isUnread(p) }"
+                    :class="{ 'posts-card--unread': p.unread }"
                     role="link"
                     tabindex="0"
                     @keydown.enter="onCardEnter($event, p)"
@@ -209,7 +209,7 @@
                   >
                     <div class="posts-card-head">
                       <div class="posts-card-taxonomy">
-                        <span v-if="isUnread(p)" class="posts-card-unread">未读</span>
+                        <span v-if="p.unread" class="posts-card-unread">未读</span>
                         <button
                           v-if="p.categoryId"
                           type="button"
@@ -254,7 +254,7 @@
                         </span>
                       </button>
                       <span aria-hidden="true">·</span>
-                      <span :title="formatTime(p.createTime)">发布 {{ formatTimeAgo(p.createTime) }}</span>
+                      <span :title="p.createdAtTitle">发布 {{ p.createdAtText }}</span>
                     </div>
 
                     <div class="posts-card-foot">
@@ -264,9 +264,9 @@
                           variant="ghost"
                           class="posts-card-like"
                           :class="{ 'posts-card-like--active': p.liked }"
-                          :disabled="isLikePending(p)"
+                          :disabled="isLikePending(p.post)"
                           :aria-label="p.liked ? '取消点赞' : '点赞'"
-                          @click.stop="togglePostLike(p)"
+                          @click.stop="togglePostLike(p.post)"
                         >
                           <ArrowUp :size="14" aria-hidden="true" />
                           <span>{{ p.likeCount || 0 }} 赞</span>
@@ -274,24 +274,24 @@
                       </div>
 
                       <div class="posts-card-activity">
-                        <template v-if="activityUserId(p)">
+                        <template v-if="p.activityUserId">
                           <button
                             type="button"
                             class="posts-card-activity-user"
-                            :aria-label="`查看用户 ${activityUser(p)?.username || `成员 ${activityUserId(p)}`}`"
-                            @click.stop="openUserProfile(activityUserId(p))"
+                            :aria-label="`查看用户 ${p.activityUser?.username || `成员 ${p.activityUserId}`}`"
+                            @click.stop="openUserProfile(p.activityUserId)"
                           >
                             <UiAvatar
-                              :src="activityUser(p)?.headerUrl || ''"
-                              :name="activityUser(p)?.username || ''"
+                              :src="p.activityUser?.headerUrl || ''"
+                              :name="p.activityUser?.username || ''"
                               :size="18"
                             />
-                            <span>{{ activityUser(p)?.username || `成员 ${activityUserId(p)}` }}</span>
+                            <span>{{ p.activityUser?.username || `成员 ${p.activityUserId}` }}</span>
                           </button>
-                          <span class="posts-card-activity-time">{{ formatTimeAgo(activityTime(p)) }}</span>
+                          <span class="posts-card-activity-time">{{ p.activityTimeText }}</span>
                         </template>
-                        <span v-else class="posts-card-activity-time" :title="formatTime(activityTime(p))">
-                          {{ formatTimeAgo(activityTime(p)) }}
+                        <span v-else class="posts-card-activity-time" :title="p.activityTimeTitle">
+                          {{ p.activityTimeText }}
                         </span>
                       </div>
                     </div>
@@ -344,7 +344,6 @@ import UiSkeleton from '../components/ui/UiSkeleton.vue'
 import UiTabs from '../components/ui/UiTabs.vue'
 import FeedToolbar from '../components/posts/FeedToolbar.vue'
 import PostBlockEditor from '../components/posts/PostBlockEditor.vue'
-import { formatTime, formatTimeAgo } from '../utils/time'
 import { usePostsFeed } from './posts/usePostsFeed'
 
 const orderTabs = [
@@ -379,13 +378,11 @@ const {
 } = scope
 const {
   items,
+  cards,
   hasNext,
   loading,
   error,
   blockedHiddenCount,
-  activityTime,
-  activityUserId,
-  activityUser,
   openUserProfile,
   openPost,
   loadMore,
@@ -401,8 +398,7 @@ const {
   shouldShowLastSeenDivider,
   shouldShowNewHint,
   canJumpToLastSeen,
-  scrollToLastSeenDivider,
-  isUnread
+  scrollToLastSeenDivider
 } = unread
 const {
   isPublishFocused,

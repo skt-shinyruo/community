@@ -398,7 +398,7 @@ application wiring。
 
 | 文件 | 责任 |
 | --- | --- |
-| `posts/usePostsFeed.js` | 帖子页的会话、范围（`categoryId` / `tag` / `order` 统一查询）、列表、未读和发帖五组页面语义；游标 feed 与搜索栈双数据源、隐藏游标、页码追加、补水、请求竞态和发帖幂等尝试。 |
+| `posts/usePostsFeed.js` | 帖子页的会话、范围（`categoryId` / `tag` / `order` 统一查询）、列表、未读和发帖五组页面语义；游标 feed 与搜索栈双数据源、隐藏游标、页码追加、补水、请求竞态和发帖幂等尝试；已读状态按身份只加载一次快照并派生卡片未读 / 活动用户 / 时间文案，标记已读、切换身份和跨标签页 `storage` 事件只刷新该快照，不按卡片重复解析 localStorage。 |
 | `useBookmarksFeed.js` | 收藏流的会话 scope、页码追加分页、请求竞态丢弃、拉黑过滤和打开帖子动作；组件只保留卡片渲染与键盘 Enter 守卫。 |
 | `postsViewState.js` | 帖子流路由 query 解析/序列化（含 `boardId` 退役归一）与 feed/搜索栈数据源选择；发帖标签规范化、标签限制、帖子列表 hydration id 收集。 |
 | `postDetailState.js` | 评论 / 回复 hydration id 收集、引用预览、回复内容组合，以及 `replyEditor`、`replyList`、`like` 三组评论 UI 状态初始化。 |

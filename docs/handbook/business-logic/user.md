@@ -31,7 +31,7 @@ HTTP：
 
 用户域的数据流围绕“用户事实被谁读写”展开：
 
-1. 资料读取：`UserReadApplicationService` 和 user owner query 只读取 `user` 主事实。用户主页由 `profile.application.UserProfileQueryApplicationService` 回源 user/social/content/growth 聚合，最近内容不是 user 表冗余字段。
+1. 资料读取：`UserReadApplicationService` 和 user owner query 只读取 `user` 主事实的公开投影列（资料、摘要与安全状态），不读取密码 hash、salt、email 等非必要宽列。用户主页由 `profile.application.UserProfileQueryApplicationService` 回源 user/social/content/growth 聚合，最近内容不是 user 表冗余字段。
 2. 头像更新：`UserAvatarApplicationService` 校验 actor 只能改本人头像，先通过 OSS prepare upload 获得 `objectId/versionId` 和上传指令，前端直传 OSS 后以 `objectId` 确认；user 回源 OSS metadata 校验对象归属，把 canonical OSS public URL 写回 `user.header_url`。blob 和 version 由 `community-oss` owning。
 3. 凭据协作：auth 登录通过 `UserCredentialQueryApi.authenticate(...)` 查询并校验密码；密码重置通过 `UserCredentialActionApi` 更新 BCrypt hash。更新同时递增 `securityVersion`，但 user 不直接访问或撤销 auth refresh rows。
 4. 注册用户创建：auth 只保存 draft；验证码通过后调用 user owner 创建 active 用户。user 写入 `user` 行后发布 user policy changed，驱动 IM policy projection 识别用户存在性。
@@ -85,6 +85,7 @@ HTTP：
 
 - `authenticate(username, password)`：返回认证成功、无效凭据或账号禁用。
 - `getByUserId(...)`：给 auth refresh 或当前用户读取凭据。
+- `getSecurityProjectionByUserId(...)`：给 access-token freshness 只读最小安全投影，包含账户状态、封禁边界、安全版本与 `loginAllowed`。
 - `findByEmailOrNull(...)`：密码重置时按邮箱定位用户。
 - `updatePassword(...)`：写 BCrypt 新密码。
 - `validatePasswordPolicy(...)`：调用密码复杂度规则。

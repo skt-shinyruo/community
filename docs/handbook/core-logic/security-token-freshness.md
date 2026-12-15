@@ -43,7 +43,7 @@ owner 返回其他状态、超时、服务发现失败或连接失败时，gatew
 
 ## 一致性与失败语义
 
-该机制是 read-only 且幂等的：它只读取当前 JWT、认证上下文和 user owner 暴露的凭证视图，不修改用户、access token 或 refresh session。
+该机制是 read-only 且幂等的：它只读取当前 JWT、认证上下文和 user owner 暴露的最小安全投影（账户状态、封禁边界和安全版本），不选择密码 hash、salt、email 等宽列，也不修改用户、access token 或 refresh session。
 
 密码更新、角色调整以及新增或延长活跃账号级封禁由 user owner 递增 `securityVersion`。同一个版本同时约束两类 token：所有 `/api/**` 请求上的旧 access token 由本 filter 立即拒绝；auth refresh session 的 `securityVersionAtIssue` 在续期时由 `LoginApplicationService.refresh(...)` 比对，不一致会撤销整个 family。user 不需要也不允许跨域直接操作 auth refresh repository。
 
@@ -56,6 +56,7 @@ owner 返回其他状态、超时、服务发现失败或连接失败时，gatew
 - `com.nowcoder.community.auth.infrastructure.jwt.JwtTokenService`
 - `com.nowcoder.community.auth.application.LoginTokenIssuer`
 - `com.nowcoder.community.user.api.model.UserCredentialView`
+- `com.nowcoder.community.user.api.model.UserSecurityProjectionView`
 - `com.nowcoder.community.app.security.CommunitySecurityConfig`
 - `com.nowcoder.community.common.security.jwt.AccessTokenClaims`
 - `com.nowcoder.community.im.gateway.security.OwnerAccessTokenFreshnessVerifier`

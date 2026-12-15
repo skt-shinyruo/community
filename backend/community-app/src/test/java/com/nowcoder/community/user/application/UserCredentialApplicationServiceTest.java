@@ -4,8 +4,10 @@ import com.nowcoder.community.common.exception.BusinessException;
 import com.nowcoder.community.user.application.port.UsernameAuthenticationSubjectPort;
 import com.nowcoder.community.user.api.model.UserAuthenticationResultView;
 import com.nowcoder.community.user.api.model.UserCredentialView;
+import com.nowcoder.community.user.api.model.UserSecurityProjectionView;
 import com.nowcoder.community.user.api.query.UserCredentialQueryApi;
 import com.nowcoder.community.user.domain.model.UserAccount;
+import com.nowcoder.community.user.domain.model.UserSecurityProjection;
 import com.nowcoder.community.user.domain.repository.UserRepository;
 import com.nowcoder.community.user.domain.service.PasswordPolicyDomainService;
 import com.nowcoder.community.user.domain.service.UserCredentialDomainService;
@@ -19,6 +21,7 @@ import org.springframework.security.crypto.bcrypt.BCryptPasswordEncoder;
 
 import java.time.Instant;
 import java.time.Clock;
+import java.time.ZoneOffset;
 import java.util.Date;
 import java.util.List;
 import java.util.Optional;
@@ -272,6 +275,52 @@ class UserCredentialApplicationServiceTest {
                 UserCredentialView::headerUrl,
                 UserCredentialView::securityVersion
         ).containsExactly(userId, "alice", 1, 0, "h7", 0L);
+    }
+
+    @Test
+    void getSecurityProjectionShouldExposeMinimalStateAndActiveBan() {
+        Clock clock = Clock.fixed(Instant.parse("2026-08-01T00:00:00Z"), ZoneOffset.UTC);
+        UserCredentialApplicationService service = new UserCredentialApplicationService(
+                userRepository,
+                new UserCredentialDomainService(new UsernamePolicyDomainService()),
+                new PasswordPolicyDomainService(),
+                usernameAuthenticationSubjectPort,
+                clock
+        );
+        UUID userId = uuid(7);
+        Instant banUntil = Instant.parse("2026-08-01T00:05:00Z");
+        when(userRepository.findSecurityProjectionById(userId))
+                .thenReturn(Optional.of(new UserSecurityProjection(userId, 1, banUntil, 123L)));
+
+        UserSecurityProjectionView projection = service.getSecurityProjectionByUserId(userId);
+
+        assertThat(projection).extracting(
+                UserSecurityProjectionView::userId,
+                UserSecurityProjectionView::status,
+                UserSecurityProjectionView::banUntil,
+                UserSecurityProjectionView::securityVersion,
+                UserSecurityProjectionView::loginAllowed
+        ).containsExactly(userId, 1, banUntil, 123L, false);
+    }
+
+    @Test
+    void getSecurityProjectionShouldAllowActiveUserWithExpiredBan() {
+        Clock clock = Clock.fixed(Instant.parse("2026-08-01T00:00:00Z"), ZoneOffset.UTC);
+        UserCredentialApplicationService service = new UserCredentialApplicationService(
+                userRepository,
+                new UserCredentialDomainService(new UsernamePolicyDomainService()),
+                new PasswordPolicyDomainService(),
+                usernameAuthenticationSubjectPort,
+                clock
+        );
+        UUID userId = uuid(7);
+        Instant banUntil = Instant.parse("2026-07-31T23:59:59Z");
+        when(userRepository.findSecurityProjectionById(userId))
+                .thenReturn(Optional.of(new UserSecurityProjection(userId, 1, banUntil, 123L)));
+
+        UserSecurityProjectionView projection = service.getSecurityProjectionByUserId(userId);
+
+        assertThat(projection.loginAllowed()).isTrue();
     }
 
     @Test

@@ -13,6 +13,18 @@
         id, username, password, salt, email, type, status, header_url, create_time, mute_until, ban_until, policy_version, security_version
     </sql>
 
+    <sql id="profileFields">
+        id, username, header_url, type, status, create_time
+    </sql>
+
+    <sql id="summaryFields">
+        id, username, header_url, type
+    </sql>
+
+    <sql id="securityProjectionFields">
+        id, status, ban_until, security_version
+    </sql>
+
     <select id="selectById" resultType="com.nowcoder.community.user.infrastructure.persistence.dataobject.UserDataObject">
         select
         <include refid="selectFields"></include>
@@ -26,6 +38,41 @@
         from user
         where id = #{id, jdbcType=BINARY}
         for update
+    </select>
+
+    <select id="selectProfileById" resultType="com.nowcoder.community.user.infrastructure.persistence.dataobject.UserDataObject">
+        select
+        <include refid="profileFields"></include>
+        from user
+        where id = #{id, jdbcType=BINARY}
+    </select>
+
+    <select id="selectSummaryById" resultType="com.nowcoder.community.user.infrastructure.persistence.dataobject.UserDataObject">
+        select
+        <include refid="summaryFields"></include>
+        from user
+        where id = #{id, jdbcType=BINARY}
+    </select>
+
+    <select id="selectSummaryByUsername" resultType="com.nowcoder.community.user.infrastructure.persistence.dataobject.UserDataObject">
+        select
+        <include refid="summaryFields"></include>
+        from user
+        where username = #{username}
+    </select>
+
+    <select id="selectSummaryByEmail" resultType="com.nowcoder.community.user.infrastructure.persistence.dataobject.UserDataObject">
+        select
+        <include refid="summaryFields"></include>
+        from user
+        where email = #{email}
+    </select>
+
+    <select id="selectSecurityProjectionById" resultType="com.nowcoder.community.user.infrastructure.persistence.dataobject.UserDataObject">
+        select
+        <include refid="securityProjectionFields"></include>
+        from user
+        where id = #{id, jdbcType=BINARY}
     </select>
 
     <select id="selectByName" resultType="com.nowcoder.community.user.infrastructure.persistence.dataobject.UserDataObject">

@@ -6,6 +6,7 @@ import com.nowcoder.community.common.id.BinaryUuidCodec;
 import com.nowcoder.community.user.domain.model.UserAccount;
 import com.nowcoder.community.user.domain.model.UserModerationStatus;
 import com.nowcoder.community.user.domain.model.UserProfile;
+import com.nowcoder.community.user.domain.model.UserSecurityProjection;
 import com.nowcoder.community.user.domain.model.UserSummary;
 import com.nowcoder.community.user.domain.repository.UserRepository;
 import org.junit.jupiter.api.BeforeEach;
@@ -99,6 +100,28 @@ class MyBatisUserRepositoryTest {
                 UserProfile::status,
                 UserProfile::createTime
         ).containsExactly(ALICE_ID, "alice", "h7", 2, 1, createTime);
+    }
+
+    @Test
+    void securityProjectionShouldReadOnlyStatusBanAndSecurityVersion() {
+        Date createTime = Date.from(Instant.parse("2026-04-27T10:15:30Z"));
+        Instant banUntil = Instant.parse("2026-04-29T10:15:30Z");
+        insertUser(ALICE_ID, "alice", "encoded", "salt", "alice@example.com", 2, 1, "h7", createTime, null, banUntil);
+        jdbcTemplate.update(
+                "update user set security_version = ? where id = ?",
+                9L,
+                BinaryUuidCodec.toBytes(ALICE_ID)
+        );
+
+        UserSecurityProjection projection = userRepository.findSecurityProjectionById(ALICE_ID).orElseThrow();
+
+        assertThat(projection).extracting(
+                UserSecurityProjection::userId,
+                UserSecurityProjection::status,
+                UserSecurityProjection::banUntil,
+                UserSecurityProjection::securityVersion
+        ).containsExactly(ALICE_ID, 1, banUntil, 9L);
+        assertThat(userRepository.findSecurityProjectionById(MISSING_ID)).isEmpty();
     }
 
     @Test

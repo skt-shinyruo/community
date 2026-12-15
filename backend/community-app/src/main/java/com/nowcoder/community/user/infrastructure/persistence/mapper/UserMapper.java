@@ -16,6 +16,16 @@ public interface UserMapper {
 
     UserDataObject selectByIdForUpdate(UUID id);
 
+    UserDataObject selectProfileById(UUID id);
+
+    UserDataObject selectSummaryById(UUID id);
+
+    UserDataObject selectSummaryByUsername(String username);
+
+    UserDataObject selectSummaryByEmail(String email);
+
+    UserDataObject selectSecurityProjectionById(UUID id);
+
     UserDataObject selectByName(String username);
 
     String selectUsernameAuthenticationSubjectDigest(@Param("username") String username);

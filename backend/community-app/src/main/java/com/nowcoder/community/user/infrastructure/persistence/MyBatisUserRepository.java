@@ -5,6 +5,7 @@ import com.nowcoder.community.common.exception.CommonErrorCode;
 import com.nowcoder.community.user.domain.model.UserAccount;
 import com.nowcoder.community.user.domain.model.UserModerationStatus;
 import com.nowcoder.community.user.domain.model.UserProfile;
+import com.nowcoder.community.user.domain.model.UserSecurityProjection;
 import com.nowcoder.community.user.domain.model.UserSummary;
 import com.nowcoder.community.user.domain.repository.UserRepository;
 import com.nowcoder.community.user.infrastructure.persistence.dataobject.UserDataObject;
@@ -57,7 +58,27 @@ public class MyBatisUserRepository implements UserRepository {
 
     @Override
     public Optional<UserProfile> findProfileById(UUID userId) {
-        return Optional.ofNullable(toProfile(userMapper.selectById(userId)));
+        return Optional.ofNullable(toProfile(userMapper.selectProfileById(userId)));
+    }
+
+    @Override
+    public Optional<UserSummary> findSummaryById(UUID userId) {
+        return Optional.ofNullable(toSummary(userMapper.selectSummaryById(userId)));
+    }
+
+    @Override
+    public Optional<UserSummary> findSummaryByUsername(String username) {
+        return Optional.ofNullable(toSummary(userMapper.selectSummaryByUsername(username)));
+    }
+
+    @Override
+    public Optional<UserSummary> findSummaryByEmail(String email) {
+        return Optional.ofNullable(toSummary(userMapper.selectSummaryByEmail(email)));
+    }
+
+    @Override
+    public Optional<UserSecurityProjection> findSecurityProjectionById(UUID userId) {
+        return Optional.ofNullable(toSecurityProjection(userMapper.selectSecurityProjectionById(userId)));
     }
 
     @Override
@@ -289,6 +310,18 @@ public class MyBatisUserRepository implements UserRepository {
                 row.getType(),
                 row.getStatus(),
                 row.getCreateTime()
+        );
+    }
+
+    private UserSecurityProjection toSecurityProjection(UserDataObject row) {
+        if (row == null || row.getId() == null) {
+            return null;
+        }
+        return new UserSecurityProjection(
+                row.getId(),
+                row.getStatus(),
+                toInstant(row.getBanUntil()),
+                row.getSecurityVersion()
         );
     }
 

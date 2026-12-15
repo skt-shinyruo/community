@@ -2,6 +2,7 @@ package com.nowcoder.community.user.api.query;
 
 import com.nowcoder.community.user.api.model.UserAuthenticationResultView;
 import com.nowcoder.community.user.api.model.UserCredentialView;
+import com.nowcoder.community.user.api.model.UserSecurityProjectionView;
 
 import java.util.List;
 import java.util.UUID;
@@ -27,6 +28,12 @@ public interface UserCredentialQueryApi {
     AuthenticationSubject authenticationSubject(String username);
 
     UserCredentialView getByUserId(UUID userId);
+
+    /**
+     * Returns only the account status, active ban boundary, and security version
+     * needed for access-token freshness decisions.
+     */
+    UserSecurityProjectionView getSecurityProjectionByUserId(UUID userId);
 
     UserCredentialView findByEmailOrNull(String email);
 

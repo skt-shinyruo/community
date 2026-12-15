@@ -3,7 +3,6 @@ package com.nowcoder.community.user.application;
 import com.nowcoder.community.common.exception.BusinessException;
 import com.nowcoder.community.user.api.model.UserProfileView;
 import com.nowcoder.community.user.api.model.UserSummaryView;
-import com.nowcoder.community.user.domain.model.UserAccount;
 import com.nowcoder.community.user.domain.model.UserProfile;
 import com.nowcoder.community.user.domain.model.UserSummary;
 import com.nowcoder.community.user.domain.repository.UserRepository;
@@ -88,12 +87,40 @@ class UserReadApplicationServiceTest {
                 new UserReadDomainService()
         );
         UUID userId = uuid(7);
-        when(userRepository.findById(userId)).thenReturn(Optional.of(account(userId, "alice", "h7", 1)));
+        when(userRepository.findSummaryById(userId))
+                .thenReturn(Optional.of(new UserSummary(userId, "alice", "h7", 1)));
 
         service.requireExistingUser(userId);
 
-        verify(userRepository).findById(userId);
+        verify(userRepository).findSummaryById(userId);
+        verify(userRepository, never()).findById(userId);
         verify(userRepository, never()).findProfileById(userId);
+    }
+
+    @Test
+    void summaryLookupsShouldUseSummaryProjectionQueries() {
+        UserReadApplicationService service = new UserReadApplicationService(
+                userRepository,
+                new UserReadDomainService()
+        );
+        UUID userId = uuid(7);
+        when(userRepository.findSummaryById(userId))
+                .thenReturn(Optional.of(new UserSummary(userId, "alice", "h7", 1)));
+        when(userRepository.findSummaryByUsername("alice"))
+                .thenReturn(Optional.of(new UserSummary(userId, "alice", "h7", 1)));
+        when(userRepository.findSummaryByEmail("alice@example.com"))
+                .thenReturn(Optional.of(new UserSummary(userId, "alice", "h7", 1)));
+
+        assertThat(service.getSummaryById(userId).id()).isEqualTo(userId);
+        assertThat(service.getSummaryByUsername(" alice ").id()).isEqualTo(userId);
+        assertThat(service.findSummaryByEmailOrNull(" alice@example.com ").id()).isEqualTo(userId);
+
+        verify(userRepository).findSummaryById(userId);
+        verify(userRepository).findSummaryByUsername("alice");
+        verify(userRepository).findSummaryByEmail("alice@example.com");
+        verify(userRepository, never()).findById(userId);
+        verify(userRepository, never()).findByUsername("alice");
+        verify(userRepository, never()).findByEmail("alice@example.com");
     }
 
     @Test
@@ -110,10 +137,6 @@ class UserReadApplicationServiceTest {
                     assertThat(businessException.getErrorCode()).isEqualTo(INVALID_ARGUMENT);
                     assertThat(businessException.getMessage()).isEqualTo("userId 非法");
                 });
-    }
-
-    private static UserAccount account(UUID id, String username, String headerUrl, int type) {
-        return new UserAccount(id, username, "encoded", "", username + "@example.com", type, 1, headerUrl, new Date(), null, null, 0L, 0L);
     }
 
     private static UUID uuid(long suffix) {

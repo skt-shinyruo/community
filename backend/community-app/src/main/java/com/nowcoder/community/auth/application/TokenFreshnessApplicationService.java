@@ -1,6 +1,6 @@
 package com.nowcoder.community.auth.application;
 
-import com.nowcoder.community.user.api.model.UserCredentialView;
+import com.nowcoder.community.user.api.model.UserSecurityProjectionView;
 import com.nowcoder.community.user.api.query.UserCredentialQueryApi;
 import org.springframework.stereotype.Service;
 
@@ -40,11 +40,11 @@ public class TokenFreshnessApplicationService {
         if (userId == null || tokenSecurityVersion <= 0) {
             return TokenFreshnessResult.stale();
         }
-        UserCredentialView credential = userCredentialQueryApi.getByUserId(userId);
-        if (credential == null || !credential.loginAllowed()) {
+        UserSecurityProjectionView projection = userCredentialQueryApi.getSecurityProjectionByUserId(userId);
+        if (projection == null || !projection.loginAllowed()) {
             return TokenFreshnessResult.denied();
         }
-        if (credential.securityVersion() != tokenSecurityVersion) {
+        if (projection.securityVersion() != tokenSecurityVersion) {
             return TokenFreshnessResult.stale();
         }
         return TokenFreshnessResult.accepted();

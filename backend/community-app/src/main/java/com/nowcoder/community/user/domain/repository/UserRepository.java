@@ -3,6 +3,7 @@ package com.nowcoder.community.user.domain.repository;
 import com.nowcoder.community.user.domain.model.UserAccount;
 import com.nowcoder.community.user.domain.model.UserModerationStatus;
 import com.nowcoder.community.user.domain.model.UserProfile;
+import com.nowcoder.community.user.domain.model.UserSecurityProjection;
 import com.nowcoder.community.user.domain.model.UserSummary;
 
 import java.time.Instant;
@@ -27,6 +28,14 @@ public interface UserRepository {
     Optional<UserAccount> findByEmail(String email);
 
     Optional<UserProfile> findProfileById(UUID userId);
+
+    Optional<UserSummary> findSummaryById(UUID userId);
+
+    Optional<UserSummary> findSummaryByUsername(String username);
+
+    Optional<UserSummary> findSummaryByEmail(String email);
+
+    Optional<UserSecurityProjection> findSecurityProjectionById(UUID userId);
 
     List<UserSummary> listSummariesByIds(List<UUID> userIds);
 

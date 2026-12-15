@@ -6,6 +6,8 @@ import com.nowcoder.community.user.infrastructure.persistence.dataobject.UserDat
 import com.nowcoder.community.user.infrastructure.persistence.mapper.UserMapper;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.apache.ibatis.mapping.MappedStatement;
+import org.apache.ibatis.session.SqlSessionFactory;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
@@ -13,6 +15,7 @@ import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.test.context.ActiveProfiles;
 
 import java.util.Date;
+import java.util.Map;
 import java.util.UUID;
 
 import static org.assertj.core.api.Assertions.assertThat;
@@ -31,6 +34,9 @@ class UserMapperPersistenceTest {
 
     @Autowired
     private UserMapper userMapper;
+
+    @Autowired
+    private SqlSessionFactory sqlSessionFactory;
 
 
     @BeforeEach
@@ -69,5 +75,44 @@ class UserMapperPersistenceTest {
         assertThat(persisted).isNotNull();
         assertThat(persisted.getId()).isEqualTo(USER_ID);
         assertThat(persisted.getUsername()).isEqualTo("alice");
+    }
+
+    @Test
+    void securityAndProfileProjectionsShouldNotSelectWideCredentialColumns() {
+        assertSelectClauseAvoidsWideCredentialColumns(
+                "selectSecurityProjectionById",
+                "id, status, ban_until, security_version",
+                Map.of("id", USER_ID)
+        );
+        assertSelectClauseAvoidsWideCredentialColumns(
+                "selectProfileById",
+                "id, username, header_url, type, status, create_time",
+                Map.of("id", USER_ID)
+        );
+        assertSelectClauseAvoidsWideCredentialColumns(
+                "selectSummaryById",
+                "id, username, header_url, type",
+                Map.of("id", USER_ID)
+        );
+    }
+
+    private void assertSelectClauseAvoidsWideCredentialColumns(
+            String statementId,
+            String expectedColumns,
+            Map<String, Object> parameters
+    ) {
+        MappedStatement statement = sqlSessionFactory.getConfiguration().getMappedStatement(
+                "com.nowcoder.community.user.infrastructure.persistence.mapper.UserMapper." + statementId
+        );
+        String sql = statement.getBoundSql(parameters).getSql();
+        String normalized = sql.toLowerCase().replaceAll("\\s+", " ").trim();
+        int fromIndex = normalized.indexOf(" from ");
+        assertThat(fromIndex).isPositive();
+        String selectClause = normalized.substring(0, fromIndex);
+        assertThat(selectClause)
+                .contains(expectedColumns)
+                .doesNotContain("password")
+                .doesNotContain("salt")
+                .doesNotContain("email");
     }
 }

@@ -4,11 +4,13 @@ import com.nowcoder.community.common.exception.BusinessException;
 import com.nowcoder.community.user.api.action.UserCredentialActionApi;
 import com.nowcoder.community.user.api.model.UserAuthenticationResultView;
 import com.nowcoder.community.user.api.model.UserCredentialView;
+import com.nowcoder.community.user.api.model.UserSecurityProjectionView;
 import com.nowcoder.community.user.api.query.UserCredentialQueryApi;
 import com.nowcoder.community.user.api.query.UserCredentialQueryApi.AuthenticationChallenge;
 import com.nowcoder.community.user.api.query.UserCredentialQueryApi.AuthenticationSubject;
 import com.nowcoder.community.user.application.port.UsernameAuthenticationSubjectPort;
 import com.nowcoder.community.user.domain.model.UserAccount;
+import com.nowcoder.community.user.domain.model.UserSecurityProjection;
 import com.nowcoder.community.user.domain.repository.UserRepository;
 import com.nowcoder.community.user.domain.service.PasswordPolicyDomainService;
 import com.nowcoder.community.user.domain.service.UserCredentialDomainService;
@@ -139,6 +141,16 @@ public class UserCredentialApplicationService implements UserCredentialQueryApi,
     }
 
     @Override
+    public UserSecurityProjectionView getSecurityProjectionByUserId(UUID userId) {
+        if (userId == null) {
+            throw new BusinessException(INVALID_ARGUMENT, "userId 非法");
+        }
+        return userRepository.findSecurityProjectionById(userId)
+                .map(this::toSecurityProjectionView)
+                .orElse(null);
+    }
+
+    @Override
     public UserCredentialView findByEmailOrNull(String email) {
         String value = userCredentialDomainService.canonicalEmail(email);
         if (!StringUtils.hasText(value)) {
@@ -218,7 +230,22 @@ public class UserCredentialApplicationService implements UserCredentialQueryApi,
     }
 
     private boolean activeBan(UserAccount user) {
-        return user != null && user.banUntil() != null && user.banUntil().isAfter(Instant.now(clock));
+        return user != null && activeBan(user.banUntil());
+    }
+
+    private boolean activeBan(Instant banUntil) {
+        return banUntil != null && banUntil.isAfter(Instant.now(clock));
+    }
+
+    private UserSecurityProjectionView toSecurityProjectionView(UserSecurityProjection projection) {
+        boolean allowed = projection.status() != 0 && !activeBan(projection.banUntil());
+        return new UserSecurityProjectionView(
+                projection.userId(),
+                projection.status(),
+                projection.banUntil(),
+                projection.securityVersion(),
+                allowed
+        );
     }
 
     private UserCredentialView toCredentialView(UserAccount user) {

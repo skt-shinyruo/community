@@ -5,7 +5,6 @@ import com.nowcoder.community.user.api.model.UserProfileView;
 import com.nowcoder.community.user.api.model.UserSummaryView;
 import com.nowcoder.community.user.api.query.UserLookupQueryApi;
 import com.nowcoder.community.user.api.query.UserProfileQueryApi;
-import com.nowcoder.community.user.domain.model.UserAccount;
 import com.nowcoder.community.user.domain.model.UserProfile;
 import com.nowcoder.community.user.domain.model.UserSummary;
 import com.nowcoder.community.user.domain.repository.UserRepository;
@@ -39,7 +38,7 @@ public class UserReadApplicationService implements UserLookupQueryApi, UserProfi
     @Override
     public UserSummaryView getSummaryById(UUID userId) {
         userReadDomainService.assertValidUserId(userId);
-        return userRepository.findById(userId)
+        return userRepository.findSummaryById(userId)
                 .map(this::toSummaryView)
                 .orElse(null);
     }
@@ -47,7 +46,7 @@ public class UserReadApplicationService implements UserLookupQueryApi, UserProfi
     @Override
     public UserSummaryView getSummaryByUsername(String username) {
         String value = userReadDomainService.normalizeUsername(username);
-        return userRepository.findByUsername(value)
+        return userRepository.findSummaryByUsername(value)
                 .map(this::toSummaryView)
                 .orElse(null);
     }
@@ -55,7 +54,7 @@ public class UserReadApplicationService implements UserLookupQueryApi, UserProfi
     @Override
     public UserSummaryView findSummaryByEmailOrNull(String email) {
         String value = userReadDomainService.normalizeEmail(email);
-        return userRepository.findByEmail(value)
+        return userRepository.findSummaryByEmail(value)
                 .map(this::toSummaryView)
                 .orElse(null);
     }
@@ -84,7 +83,7 @@ public class UserReadApplicationService implements UserLookupQueryApi, UserProfi
 
     public void requireExistingUser(UUID userId) {
         userReadDomainService.assertValidUserId(userId);
-        if (userRepository.findById(userId).isEmpty()) {
+        if (userRepository.findSummaryById(userId).isEmpty()) {
             throw new BusinessException(USER_NOT_FOUND);
         }
     }
@@ -104,13 +103,6 @@ public class UserReadApplicationService implements UserLookupQueryApi, UserProfi
             }
         }
         return new ArrayList<>(dedup);
-    }
-
-    private UserSummaryView toSummaryView(UserAccount user) {
-        if (user == null || user.id() == null) {
-            return null;
-        }
-        return new UserSummaryView(user.id(), user.username(), user.headerUrl(), user.type());
     }
 
     private UserSummaryView toSummaryView(UserSummary user) {

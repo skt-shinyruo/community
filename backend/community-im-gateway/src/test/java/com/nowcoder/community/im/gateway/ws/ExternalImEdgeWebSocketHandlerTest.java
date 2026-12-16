@@ -5,6 +5,8 @@ import com.nowcoder.community.im.gateway.observability.ImGatewayMetrics;
 import com.nowcoder.community.im.gateway.session.ImGatewaySessionProperties;
 import io.micrometer.core.instrument.simple.SimpleMeterRegistry;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
 import org.springframework.core.io.buffer.DefaultDataBufferFactory;
 import org.springframework.web.reactive.socket.WebSocketMessage;
 import org.springframework.web.reactive.socket.WebSocketSession;
@@ -78,6 +80,63 @@ class ExternalImEdgeWebSocketHandlerTest {
         ).count()).isEqualTo(1.0);
     }
 
+    @ParameterizedTest
+    @CsvSource({
+            "connect_required, community.im.gateway.ws.invalid_first_frame",
+            "invalid_ticket, community.im.gateway.ticket.invalid",
+            "worker_unavailable, community.im.gateway.worker.unavailable"
+    })
+    void shouldRecordRoutingRejectionMetricWithoutOpeningBridge(
+            String reasonCode,
+            String expectedCounter
+    ) {
+        ConnectTicketRouter router = mock(ConnectTicketRouter.class);
+        InternalWorkerBridge bridge = mock(InternalWorkerBridge.class);
+        JacksonJsonCodec frameCodec = mock(JacksonJsonCodec.class);
+        ImGatewaySessionProperties properties = new ImGatewaySessionProperties();
+        WebSocketSession session = sessionWithInbound(Flux.just(textFrame("connect")));
+        SimpleMeterRegistry registry = new SimpleMeterRegistry();
+        when(router.route("connect")).thenThrow(
+                new ConnectTicketRouter.RoutingException(401, reasonCode, reasonCode));
+        when(frameCodec.toJson(any())).thenReturn("{\"reasonCode\":\"" + reasonCode + "\"}");
+
+        ExternalImEdgeWebSocketHandler handler = handler(
+                router, bridge, frameCodec, properties, registry);
+
+        StepVerifier.create(handler.handle(session))
+                .verifyComplete();
+
+        verify(bridge, never()).bridge(any(), any(), any(), any());
+        verify(session).send(any());
+        verify(session).close();
+        assertThat(registry.counter(expectedCounter).count()).isEqualTo(1.0);
+        assertThat(registry.find("community.im.gateway.bridge.failed").meters()).isEmpty();
+    }
+
+    @Test
+    void shouldRejectBinaryFirstFrameWithoutRecordingBridgeFailure() {
+        ConnectTicketRouter router = mock(ConnectTicketRouter.class);
+        InternalWorkerBridge bridge = mock(InternalWorkerBridge.class);
+        JacksonJsonCodec frameCodec = mock(JacksonJsonCodec.class);
+        ImGatewaySessionProperties properties = new ImGatewaySessionProperties();
+        WebSocketSession session = sessionWithInbound(Flux.just(binaryFrame()));
+        SimpleMeterRegistry registry = new SimpleMeterRegistry();
+        when(frameCodec.toJson(any())).thenReturn("{\"reasonCode\":\"unsupported_frame_type\"}");
+
+        ExternalImEdgeWebSocketHandler handler = handler(
+                router, bridge, frameCodec, properties, registry);
+
+        StepVerifier.create(handler.handle(session))
+                .verifyComplete();
+
+        verify(router, never()).route(any());
+        verify(bridge, never()).bridge(any(), any(), any(), any());
+        verify(session).send(any());
+        verify(session).close();
+        assertThat(registry.counter("community.im.gateway.ws.invalid_first_frame").count()).isEqualTo(1.0);
+        assertThat(registry.find("community.im.gateway.bridge.failed").meters()).isEmpty();
+    }
+
     private static ExternalImEdgeWebSocketHandler handler(
             ConnectTicketRouter router,
             InternalWorkerBridge bridge,
@@ -110,6 +169,13 @@ class ExternalImEdgeWebSocketHandlerTest {
         when(session.close()).thenReturn(Mono.empty());
         when(session.textMessage(any())).thenAnswer(invocation -> textFrame(invocation.getArgument(0)));
         return session;
+    }
+
+    private static WebSocketMessage binaryFrame() {
+        return new WebSocketMessage(
+                WebSocketMessage.Type.BINARY,
+                DefaultDataBufferFactory.sharedInstance.wrap(new byte[]{1, 2, 3})
+        );
     }
 
     private static WebSocketMessage textFrame(String text) {

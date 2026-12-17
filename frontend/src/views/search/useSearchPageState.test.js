@@ -107,7 +107,7 @@ describe('useSearchPageState', () => {
   })
 
   it('applies route initialization and later route criteria changes', async () => {
-    routerState.route.query = { q: 'first', categoryId, tag: '#Java' }
+    routerState.route.query = { q: '  first  ', categoryId, tag: '#Java' }
     const { state } = mountState()
     await flushPromises()
 
@@ -241,6 +241,50 @@ describe('useSearchPageState', () => {
     expect(state.page.value).toBe(0)
     expect(state.items.value[0].title).toBe('stable result')
     expect(state.error.value).toBe('search unavailable')
+  })
+
+  it('trims whitespace keywords and does not reload when the route watcher observes applied filters', async () => {
+    routerState.route.query = {}
+    const { state } = mountState()
+    await flushPromises()
+    mockedSearchPosts.mockClear()
+
+    state.keyword.value = '  spaced keyword  '
+    await state.submitSearch()
+    expect(routerState.replace).toHaveBeenLastCalledWith({
+      name: 'search',
+      query: { q: 'spaced keyword' }
+    })
+    expect(searchPosts).toHaveBeenCalledTimes(1)
+    expect(searchPosts).toHaveBeenLastCalledWith({
+      keyword: 'spaced keyword',
+      categoryId: '',
+      tag: '',
+      page: 0,
+      size: 10
+    })
+
+    // 路由更新后 watcher 观察到与已应用条件一致的 query，不应再次发起搜索。
+    routerState.route.query = { q: 'spaced keyword' }
+    state.applyRouteSearch()
+    await flushPromises()
+    expect(searchPosts).toHaveBeenCalledTimes(1)
+
+    mockedSearchPosts.mockClear()
+    await state.changeCategory(categoryId)
+    expect(searchPosts).toHaveBeenCalledTimes(1)
+    expect(searchPosts).toHaveBeenLastCalledWith({
+      keyword: 'spaced keyword',
+      categoryId,
+      tag: '',
+      page: 0,
+      size: 10
+    })
+
+    routerState.route.query = { q: 'spaced keyword', categoryId }
+    state.applyRouteSearch()
+    await flushPromises()
+    expect(searchPosts).toHaveBeenCalledTimes(1)
   })
 
   it('hides hits authored by blocked users', async () => {

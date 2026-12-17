@@ -3,6 +3,7 @@ package com.nowcoder.community.content.infrastructure.persistence;
 
 import com.nowcoder.community.common.exception.BusinessException;
 import com.nowcoder.community.content.domain.repository.BookmarkRepository;
+import com.nowcoder.community.content.infrastructure.persistence.dataobject.PostBookmarkCountDataObject;
 import com.nowcoder.community.content.infrastructure.persistence.mapper.BookmarkMapper;
 import com.nowcoder.community.content.domain.model.DiscussPost;
 import com.nowcoder.community.common.pagination.Pagination;
@@ -10,7 +11,9 @@ import org.springframework.stereotype.Repository;
 
 import java.time.Clock;
 import java.util.Date;
+import java.util.HashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.Objects;
 import java.util.UUID;
 
@@ -70,6 +73,32 @@ public class MyBatisBookmarkRepository implements BookmarkRepository {
             return 0L;
         }
         return Math.max(0L, bookmarkMapper.countByPostId(postId));
+    }
+
+    @Override
+    public Map<UUID, Long> countByPostIds(List<UUID> postIds) {
+        if (postIds == null || postIds.isEmpty()) {
+            return Map.of();
+        }
+        List<UUID> cleanIds = postIds.stream()
+                .filter(Objects::nonNull)
+                .distinct()
+                .limit(200)
+                .toList();
+        if (cleanIds.isEmpty()) {
+            return Map.of();
+        }
+        List<PostBookmarkCountDataObject> rows = bookmarkMapper.countByPostIds(cleanIds);
+        if (rows == null || rows.isEmpty()) {
+            return Map.of();
+        }
+        Map<UUID, Long> counts = new HashMap<>(rows.size());
+        for (PostBookmarkCountDataObject row : rows) {
+            if (row != null && row.getPostId() != null) {
+                counts.put(row.getPostId(), Math.max(0L, row.getBookmarkCount()));
+            }
+        }
+        return counts;
     }
 
     @Override

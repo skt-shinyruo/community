@@ -180,8 +180,13 @@ public class RedisPostCounterCache implements PostCounterCache {
 
     @Override
     public PostCounterSnapshot get(UUID postId) {
+        return readState(postId).snapshot();
+    }
+
+    @Override
+    public CachedCounter readState(UUID postId) {
         if (postId == null) {
-            return PostCounterSnapshot.empty();
+            return new CachedCounter(PostCounterSnapshot.empty(), false);
         }
         String counterKey = counterKey(postId);
         Map<Object, Object> values = entries(counterKey);
@@ -219,7 +224,10 @@ public class RedisPostCounterCache implements PostCounterCache {
         } else if (!invalidFields.isEmpty()) {
             deleteInvalidFields(counterKey, invalidFields);
         }
-        return new PostCounterSnapshot(postId, viewCount, likeCount, commentCount, bookmarkCount, score, revision);
+        return new CachedCounter(
+                new PostCounterSnapshot(postId, viewCount, likeCount, commentCount, bookmarkCount, score, revision),
+                initialized
+        );
     }
 
     @Override

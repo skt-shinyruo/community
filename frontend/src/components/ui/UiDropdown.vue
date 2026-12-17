@@ -50,6 +50,7 @@
 
 <script setup>
 import { nextTick, onBeforeUnmount, ref, useId } from 'vue'
+import { createRafScheduler } from '../../utils/rafScheduler'
 
 const props = defineProps({
   items: { type: Array, default: () => [] }, // [{ value, label, disabled?, danger? }]
@@ -136,6 +137,8 @@ function updatePosition() {
   menuStyle.value = { top: `${Math.round(top)}px`, left: `${Math.round(left)}px`, visibility: 'visible' }
 }
 
+const positionScheduler = createRafScheduler(updatePosition)
+
 function onDocumentPointerdown(event) {
   const target = event?.target
   if (rootRef.value?.contains(target) || menuRef.value?.contains(target)) return
@@ -150,7 +153,7 @@ async function openMenu(focus = 'first') {
   await nextTick()
   updatePosition()
   window.addEventListener('resize', updatePosition)
-  window.addEventListener('scroll', updatePosition, { capture: true, passive: true })
+  window.addEventListener('scroll', positionScheduler.schedule, { capture: true, passive: true })
   document.addEventListener('pointerdown', onDocumentPointerdown, true)
   focusEdge(focus)
 }
@@ -158,8 +161,9 @@ async function openMenu(focus = 'first') {
 function closeMenu({ returnFocus = false } = {}) {
   if (!open.value) return
   open.value = false
+  positionScheduler.cancel()
   window.removeEventListener('resize', updatePosition)
-  window.removeEventListener('scroll', updatePosition, { capture: true })
+  window.removeEventListener('scroll', positionScheduler.schedule, { capture: true })
   document.removeEventListener('pointerdown', onDocumentPointerdown, true)
   if (returnFocus) triggerRef.value?.focus()
 }
@@ -223,8 +227,9 @@ function onMenuKeydown(event) {
 }
 
 onBeforeUnmount(() => {
+  positionScheduler.cancel()
   window.removeEventListener('resize', updatePosition)
-  window.removeEventListener('scroll', updatePosition, { capture: true })
+  window.removeEventListener('scroll', positionScheduler.schedule, { capture: true })
   document.removeEventListener('pointerdown', onDocumentPointerdown, true)
 })
 </script>

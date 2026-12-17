@@ -14,6 +14,7 @@
     <insert id="insertConversation">
         insert into im_conversation(conversation_id, user_a, user_b, last_seq)
         values (#{conversationId}, #{userA, jdbcType=BINARY}, #{userB, jdbcType=BINARY}, 0)
+        on duplicate key update conversation_id = values(conversation_id)
     </insert>
 
     <select id="selectLastSeqForUpdate" resultType="long">

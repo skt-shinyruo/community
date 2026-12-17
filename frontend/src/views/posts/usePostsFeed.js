@@ -448,27 +448,13 @@ export function usePostsFeed() {
     if (!Array.isArray(list) || list.length === 0) return
 
     const { userIds, postIds } = collectPostsHydrationIds(list)
-    let users
-    let counts
-    let statuses = {}
-
-    try {
-      users = await postMetaCache.ensureUserSummaries(userIds)
-    } catch {
-      users = {}
-    }
-    try {
-      counts = await postMetaCache.ensureLikeCounts(1, postIds)
-    } catch {
-      counts = {}
-    }
-    if (authed.value) {
-      try {
-        statuses = await postMetaCache.ensureLikeStatuses(1, postIds)
-      } catch {
-        statuses = {}
-      }
-    }
+    const [users, counts, statuses] = await Promise.all([
+      postMetaCache.ensureUserSummaries(userIds).catch(() => ({})),
+      postMetaCache.ensureLikeCounts(1, postIds).catch(() => ({})),
+      authed.value
+        ? postMetaCache.ensureLikeStatuses(1, postIds).catch(() => ({}))
+        : Promise.resolve({})
+    ])
 
     if (token !== lastLoadToken) return
 
@@ -606,6 +592,22 @@ export function usePostsFeed() {
 
       const hits = Array.isArray(resp?.data) ? resp.data : []
       const hitIds = hits.map((hit) => normalizeOpaqueId(hit?.postId)).filter(Boolean)
+      const prefetchIds = collectPostsHydrationIds(hits.map((hit) => ({
+        id: hit?.postId,
+        userId: hit?.userId,
+        lastReplyUserId: hit?.lastReplyUserId
+      })))
+      const prefetchTasks = []
+      if (prefetchIds.userIds.length > 0) {
+        prefetchTasks.push(postMetaCache.ensureUserSummaries(prefetchIds.userIds).catch(() => ({})))
+      }
+      if (prefetchIds.postIds.length > 0) {
+        prefetchTasks.push(postMetaCache.ensureLikeCounts(1, prefetchIds.postIds).catch(() => ({})))
+        if (authed.value) {
+          prefetchTasks.push(postMetaCache.ensureLikeStatuses(1, prefetchIds.postIds).catch(() => ({})))
+        }
+      }
+      if (prefetchTasks.length > 0) void Promise.allSettled(prefetchTasks)
       let summaries = []
       if (hitIds.length > 0) {
         try {
@@ -796,9 +798,13 @@ export function usePostsFeed() {
     { deep: true }
   )
 
-  watch([categoryId, tag, order], () => {
+  watch([categoryId, tag], () => {
     newHintDismissed.value = false
     reload()
+  })
+
+  watch(order, () => {
+    newHintDismissed.value = false
   })
 
   onMounted(() => {

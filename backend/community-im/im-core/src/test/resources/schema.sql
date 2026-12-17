@@ -152,6 +152,9 @@ create table if not exists im_user_room_inbox (
 create index if not exists idx_im_user_room_inbox_user_sort
   on im_user_room_inbox(user_id, sort_at, room_id);
 
+create index if not exists idx_im_user_room_inbox_room_seq
+  on im_user_room_inbox(room_id, last_seq);
+
 create table if not exists outbox_event (
   id binary(16) primary key,
   event_id varchar(64) not null,

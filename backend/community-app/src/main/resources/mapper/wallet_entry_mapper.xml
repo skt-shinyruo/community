@@ -30,23 +30,27 @@
                t.biz_type,
                t.biz_id,
                t.status,
-               t.remark,
-               (
-                   select cp.owner_id
-                   from wallet_entry ce
-                   join wallet_account cp on cp.account_id = ce.account_id
-                   where ce.txn_id = e.txn_id
-                     and ce.account_id &lt;&gt; e.account_id
-                     and cp.owner_type = 'USER'
-                     and cp.account_type = 'USER_WALLET'
-                   order by ce.entry_id asc
-                   limit 1
-               ) as counterpart_user_id
+               t.remark
         from wallet_entry e
         join wallet_txn t on t.txn_id = e.txn_id
         where e.account_id = #{accountId, jdbcType=BINARY}
         order by e.create_time desc, e.entry_id desc
         limit #{limit}
+    </select>
+
+    <select id="selectCounterpartUserIdsByTxnIds" resultType="com.nowcoder.community.wallet.infrastructure.persistence.dataobject.WalletLedgerItemDataObject">
+        select ce.txn_id,
+               cp.owner_id as counterpart_user_id
+        from wallet_entry ce
+        join wallet_account cp on cp.account_id = ce.account_id
+        where ce.account_id &lt;&gt; #{accountId, jdbcType=BINARY}
+          and ce.txn_id in
+          <foreach collection="txnIds" item="txnId" open="(" separator="," close=")">
+              #{txnId, jdbcType=BINARY}
+          </foreach>
+          and cp.owner_type = 'USER'
+          and cp.account_type = 'USER_WALLET'
+        order by ce.entry_id asc
     </select>
 
 </mapper>

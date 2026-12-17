@@ -87,6 +87,7 @@
 import { computed, inject, nextTick, onBeforeUnmount, ref, useAttrs, useId } from 'vue'
 import { ChevronDown, X } from 'lucide-vue-next'
 import { uiFieldContextKey, useFieldControlAttrs } from './fieldContext'
+import { createRafScheduler } from '../../utils/rafScheduler'
 
 defineOptions({ inheritAttrs: false })
 
@@ -271,6 +272,8 @@ function updatePosition() {
   }
 }
 
+const positionScheduler = createRafScheduler(updatePosition)
+
 function onDocumentPointerdown(event) {
   const target = event?.target
   if (rootRef.value?.contains(target) || listboxRef.value?.contains(target)) return
@@ -288,7 +291,7 @@ async function openListbox(prefer = 'first') {
   scrollActiveIntoView()
   triggerRef.value?.focus()
   window.addEventListener('resize', updatePosition)
-  window.addEventListener('scroll', updatePosition, { capture: true, passive: true })
+  window.addEventListener('scroll', positionScheduler.schedule, { capture: true, passive: true })
   document.addEventListener('pointerdown', onDocumentPointerdown, true)
 }
 
@@ -298,8 +301,9 @@ function closeListbox({ returnFocus = false } = {}) {
   activeIndex.value = -1
   typeaheadBuffer = ''
   clearTimeout(typeaheadTimer)
+  positionScheduler.cancel()
   window.removeEventListener('resize', updatePosition)
-  window.removeEventListener('scroll', updatePosition, { capture: true })
+  window.removeEventListener('scroll', positionScheduler.schedule, { capture: true })
   document.removeEventListener('pointerdown', onDocumentPointerdown, true)
   if (returnFocus) triggerRef.value?.focus()
 }
@@ -377,8 +381,9 @@ function onTriggerKeydown(event) {
 
 onBeforeUnmount(() => {
   clearTimeout(typeaheadTimer)
+  positionScheduler.cancel()
   window.removeEventListener('resize', updatePosition)
-  window.removeEventListener('scroll', updatePosition, { capture: true })
+  window.removeEventListener('scroll', positionScheduler.schedule, { capture: true })
   document.removeEventListener('pointerdown', onDocumentPointerdown, true)
 })
 </script>

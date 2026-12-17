@@ -12,17 +12,12 @@
           and user_id = #{userId, jdbcType=BINARY}
     </select>
 
-    <update id="updateLastReadSeqMax">
-        update im_conversation_read_state
-        set last_read_seq = greatest(last_read_seq, #{lastReadSeq}),
-            updated_at = current_timestamp
-        where conversation_id = #{conversationId}
-          and user_id = #{userId, jdbcType=BINARY}
-    </update>
-
-    <insert id="insert">
+    <insert id="upsertLastReadSeqMax">
         insert into im_conversation_read_state(conversation_id, user_id, last_read_seq)
         values (#{conversationId}, #{userId, jdbcType=BINARY}, #{lastReadSeq})
+        on duplicate key update
+            last_read_seq = greatest(last_read_seq, #{lastReadSeq}),
+            updated_at = current_timestamp
     </insert>
 
 </mapper>

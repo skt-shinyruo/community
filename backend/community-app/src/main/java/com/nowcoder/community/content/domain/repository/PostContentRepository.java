@@ -40,6 +40,8 @@ public interface PostContentRepository {
 
     List<DiscussPost> listPostsByIds(List<UUID> postIds);
 
+    List<DiscussPost> listPostsByIdsAllowDeleted(List<UUID> postIds);
+
     List<DiscussPost> listRecentVisiblePostsByAuthorIds(List<UUID> authorIds, int limit);
 
     List<DiscussPost> listRecentVisiblePostsByAuthorIdsBefore(List<UUID> authorIds, Date beforeCreateTime, UUID beforePostId, int limit);
@@ -67,6 +69,15 @@ public interface PostContentRepository {
      * A non-positive result means the post no longer accepted the mutation.
      */
     long incrementActiveCommentCount(UUID postId, int delta);
+
+    /**
+     * Atomically applies a comment count delta and returns the new aggregate version and board id.
+     * Returns {@code null} when the post no longer accepts active mutations.
+     */
+    ActiveCommentCountUpdate adjustActiveCommentCount(UUID postId, int delta);
+
+    record ActiveCommentCountUpdate(long aggregateVersion, UUID boardId) {
+    }
 
     /**
      * Updates the derived score while the owning Post aggregate version is unchanged and returns the new score version.

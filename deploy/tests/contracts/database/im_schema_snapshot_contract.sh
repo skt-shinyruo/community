@@ -20,6 +20,7 @@ for table in im_room im_room_member im_room_message im_conversation im_private_m
 done
 grep -Fq '`lease_token` binary(16) DEFAULT NULL' "${schema}"
 grep -Fq '`processing_lease_until` timestamp NULL DEFAULT NULL' "${schema}"
+grep -Fq 'KEY `idx_im_user_room_inbox_room_seq` (`room_id`,`last_seq`)' "${schema}"
 grep -Fq 'KEY `idx_outbox_processing_lease` (`status`,`processing_lease_until`,`id`)' "${schema}"
 grep -Fq 'INSERT INTO `im_membership_version_counter` VALUES (1,0)' "${schema}"
 

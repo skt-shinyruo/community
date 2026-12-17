@@ -7,8 +7,11 @@ import org.springframework.boot.restclient.RestClientCustomizer;
 import org.springframework.cloud.client.loadbalancer.LoadBalanced;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
-import org.springframework.http.client.SimpleClientHttpRequestFactory;
+import org.springframework.http.client.JdkClientHttpRequestFactory;
 import org.springframework.web.client.RestClient;
+
+import java.net.http.HttpClient;
+import java.time.Duration;
 
 @Configuration(proxyBeanMethods = false)
 @EnableConfigurationProperties({ImCorePolicyClientProperties.class, AccessTokenFreshnessProperties.class})
@@ -44,15 +47,19 @@ public class PrivateMessagePolicyClientConfig {
                 .build();
     }
 
-    private SimpleClientHttpRequestFactory requestFactory(ImCorePolicyClientProperties properties) {
+    private JdkClientHttpRequestFactory requestFactory(ImCorePolicyClientProperties properties) {
         return requestFactory(properties.normalizedRequestTimeout());
     }
 
-    private SimpleClientHttpRequestFactory requestFactory(java.time.Duration timeout) {
+    private JdkClientHttpRequestFactory requestFactory(Duration timeout) {
         int timeoutMs = Math.toIntExact(Math.min(Integer.MAX_VALUE, Math.max(1L, timeout.toMillis())));
-        SimpleClientHttpRequestFactory factory = new SimpleClientHttpRequestFactory();
-        factory.setConnectTimeout(timeoutMs);
-        factory.setReadTimeout(timeoutMs);
+        Duration effectiveTimeout = Duration.ofMillis(timeoutMs);
+        HttpClient client = HttpClient.newBuilder()
+                .connectTimeout(effectiveTimeout)
+                .version(HttpClient.Version.HTTP_1_1)
+                .build();
+        JdkClientHttpRequestFactory factory = new JdkClientHttpRequestFactory(client);
+        factory.setReadTimeout(effectiveTimeout);
         return factory;
     }
 }

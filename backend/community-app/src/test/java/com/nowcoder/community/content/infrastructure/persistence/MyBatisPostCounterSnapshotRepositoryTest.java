@@ -10,6 +10,7 @@ import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.test.context.ActiveProfiles;
 
+import java.util.List;
 import java.util.UUID;
 
 import static org.assertj.core.api.Assertions.assertThat;
@@ -24,6 +25,8 @@ class MyBatisPostCounterSnapshotRepositoryTest {
 
     private static final UUID POST_ID =
             UUID.fromString("00000000-0000-7000-8000-000000000621");
+    private static final UUID SECOND_POST_ID =
+            UUID.fromString("00000000-0000-7000-8000-000000000622");
 
     @Autowired
     private JdbcTemplate jdbcTemplate;
@@ -86,6 +89,21 @@ class MyBatisPostCounterSnapshotRepositoryTest {
 
         assertThat(repository.findByPostId(POST_ID))
                 .isEqualTo(new PostCounterSnapshot(POST_ID, 51L, 10L, 6L, 8L, 101.5, 13L));
+    }
+
+    @Test
+    void batchUpsertShouldPersistNewAndIgnoreStaleRowsInOneStatement() {
+        repository.upsert(POST_ID, 51L, 10L, 6L, 8L, 101.5, 13L);
+
+        repository.upsertBatch(List.of(
+                new PostCounterSnapshot(POST_ID, 41L, 9L, 5L, 7L, 99.5, 12L),
+                new PostCounterSnapshot(SECOND_POST_ID, 31L, 4L, 3L, 2L, 80.5, 5L)
+        ));
+
+        assertThat(repository.findByPostId(POST_ID))
+                .isEqualTo(new PostCounterSnapshot(POST_ID, 51L, 10L, 6L, 8L, 101.5, 13L));
+        assertThat(repository.findByPostId(SECOND_POST_ID))
+                .isEqualTo(new PostCounterSnapshot(SECOND_POST_ID, 31L, 4L, 3L, 2L, 80.5, 5L));
     }
 
     @Test

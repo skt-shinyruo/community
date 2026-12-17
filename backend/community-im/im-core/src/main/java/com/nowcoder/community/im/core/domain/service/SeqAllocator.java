@@ -21,14 +21,20 @@ public class SeqAllocator {
     }
 
     public long nextRoomSeq(UUID roomId) {
-        long current = roomRepository.selectLastSeqForUpdate(roomId);
+        return nextRoomSeq(roomId, roomRepository.selectLastSeqForUpdate(roomId));
+    }
+
+    public long nextRoomSeq(UUID roomId, long current) {
         long next = current + 1;
         roomRepository.updateLastSeq(roomId, next);
         return next;
     }
 
     public long nextConversationSeq(String conversationId) {
-        long current = conversationRepository.selectLastSeqForUpdate(conversationId);
+        return nextConversationSeq(conversationId, conversationRepository.selectLastSeqForUpdate(conversationId));
+    }
+
+    public long nextConversationSeq(String conversationId, long current) {
         long next = current + 1;
         conversationRepository.updateLastSeq(conversationId, next);
         return next;

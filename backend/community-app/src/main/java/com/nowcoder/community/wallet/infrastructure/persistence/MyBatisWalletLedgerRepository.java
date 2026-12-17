@@ -14,7 +14,11 @@ import org.springframework.dao.DuplicateKeyException;
 import org.springframework.stereotype.Repository;
 
 import java.util.ArrayList;
+import java.util.HashMap;
+import java.util.LinkedHashSet;
 import java.util.List;
+import java.util.Map;
+import java.util.Set;
 import java.util.UUID;
 
 @Repository
@@ -64,8 +68,33 @@ public class MyBatisWalletLedgerRepository implements WalletLedgerRepository {
 
     @Override
     public List<WalletLedgerItem> findRecentItemsByAccountId(UUID accountId, int limit) {
-        return entryMapper.selectRecentItemsByAccountId(accountId, limit).stream()
-                .map(WalletLedgerItemDataObject::toDomain)
+        List<WalletLedgerItemDataObject> rows = entryMapper.selectRecentItemsByAccountId(accountId, limit);
+        if (rows == null || rows.isEmpty()) {
+            return List.of();
+        }
+        Set<UUID> txnIds = new LinkedHashSet<>();
+        for (WalletLedgerItemDataObject row : rows) {
+            if (row != null && row.getTxnId() != null) {
+                txnIds.add(row.getTxnId());
+            }
+        }
+        Map<UUID, UUID> counterpartByTxn = new HashMap<>();
+        if (!txnIds.isEmpty()) {
+            for (WalletLedgerItemDataObject row
+                    : entryMapper.selectCounterpartUserIdsByTxnIds(accountId, new ArrayList<>(txnIds))) {
+                if (row != null && row.getTxnId() != null && row.getCounterpartUserId() != null) {
+                    counterpartByTxn.putIfAbsent(row.getTxnId(), row.getCounterpartUserId());
+                }
+            }
+        }
+        return rows.stream()
+                .map(row -> {
+                    UUID counterpartUserId = counterpartByTxn.get(row.getTxnId());
+                    if (counterpartUserId != null) {
+                        row.setCounterpartUserId(counterpartUserId);
+                    }
+                    return row.toDomain();
+                })
                 .toList();
     }
 }

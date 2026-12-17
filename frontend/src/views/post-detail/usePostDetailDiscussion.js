@@ -82,8 +82,7 @@ export function usePostDetailDiscussion({
   meUserId,
   post,
   captureViewScope,
-  isCurrentViewScope,
-  refreshPost
+  isCurrentViewScope
 }) {
   const route = useRoute()
   const prefs = useSocialPrefsStore()
@@ -554,8 +553,8 @@ export function usePostDetailDiscussion({
       setNewComment('')
       commentAttempt.succeed()
       const newCommentId = normalizeOpaqueId(/** @type {Record<string, any>} */ (resp?.data)?.commentId)
+      if (post.value) post.value.commentCount = Number(post.value.commentCount || 0) + 1
       await prependLatestComments({ revealId: newCommentId })
-      await refreshPost()
     } catch (error) {
       if (!isCurrentViewScope(scope)) return
       commentError.value = error?.message || '评论失败'

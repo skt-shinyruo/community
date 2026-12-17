@@ -13,6 +13,7 @@ import org.junit.jupiter.api.Test;
 
 import java.time.Instant;
 import java.util.List;
+import java.util.Map;
 import java.util.UUID;
 
 import static com.nowcoder.community.support.TestUuids.uuid;
@@ -77,8 +78,10 @@ class PostCounterApplicationServiceTest {
         post.setId(postId);
         post.setCommentCount(5);
         post.setScore(99.5);
-        when(postCounterCache.get(postId)).thenReturn(empty, baseline);
-        when(postCounterCache.isInitialized(postId)).thenReturn(false);
+        when(postCounterCache.readState(postId)).thenReturn(
+                new PostCounterCache.CachedCounter(empty, false),
+                new PostCounterCache.CachedCounter(baseline, true)
+        );
         when(snapshotRepository.findByPostId(postId))
                 .thenReturn(new PostCounterSnapshot(postId, 41L, 8L, 4L, 2L, 90.0, 13L));
         when(postRepository.getByIdAllowDeleted(postId)).thenReturn(post);
@@ -89,6 +92,35 @@ class PostCounterApplicationServiceTest {
 
         assertThat(result).isEqualTo(baseline);
         verify(postCounterCache).initializeIfAbsent(baseline);
+    }
+
+    @Test
+    void readForDetailShouldUseAuthoritativeLikeAndCommentFactsWithoutBookmarkCountQuery() {
+        PostContentRepository postRepository = mock(PostContentRepository.class);
+        SocialLikeQueryApi likeQueryPort = mock(SocialLikeQueryApi.class);
+        BookmarkRepository bookmarkRepository = mock(BookmarkRepository.class);
+        UUID postId = uuid(320);
+        PostCounterSnapshot baseline = new PostCounterSnapshot(postId, 41L, 3L, 2L, 4L, 10.0, 13L);
+        DiscussPost post = new DiscussPost();
+        post.setId(postId);
+        post.setCommentCount(5);
+        post.setScore(99.5);
+        when(postCounterCache.readState(postId))
+                .thenReturn(new PostCounterCache.CachedCounter(baseline, true));
+        when(postRepository.getByIdAllowDeleted(postId)).thenReturn(post);
+        when(likeQueryPort.count(EntityTypes.POST, postId)).thenReturn(9L);
+        PostCounterApplicationService recoveryService = newService(
+                postCounterCache,
+                null,
+                postRepository,
+                likeQueryPort,
+                bookmarkRepository
+        );
+
+        PostCounterSnapshot result = recoveryService.readForDetail(postId);
+
+        assertThat(result).isEqualTo(new PostCounterSnapshot(postId, 41L, 9L, 5L, 4L, 99.5, 13L));
+        verifyNoInteractions(bookmarkRepository);
     }
 
     @Test
@@ -104,6 +136,8 @@ class PostCounterApplicationServiceTest {
         PostCounterSnapshot empty = new PostCounterSnapshot(postId, 0L, 0L, 0L, 0L, 0.0, 0L);
         PostCounterSnapshot persisted = new PostCounterSnapshot(postId, 41L, 0L, 0L, 0L, 0.0, 13L);
         Instant viewedAt = Instant.parse("2026-07-06T10:00:00Z");
+        when(postCounterCache.readState(postId))
+                .thenReturn(new PostCounterCache.CachedCounter(empty, false));
         when(postCounterCache.get(postId)).thenReturn(empty);
         when(postCounterCache.isInitialized(postId)).thenReturn(false);
         when(snapshotRepository.findByPostId(postId))
@@ -139,15 +173,63 @@ class PostCounterApplicationServiceTest {
         when(postCounterCache.dirtyPosts(500)).thenReturn(List.of(dirtyPost));
         when(postCounterCache.get(postId)).thenReturn(new PostCounterSnapshot(postId, 11L, 3L, 5L, 2L, 99.5));
         when(postCounterCache.isInitialized(postId)).thenReturn(true);
-        when(likeQueryPort.count(EntityTypes.POST, postId)).thenReturn(3L);
-        when(bookmarkRepository.countByPostId(postId)).thenReturn(2L);
+        when(likeQueryPort.counts(EntityTypes.POST, List.of(postId))).thenReturn(Map.of(postId, 3L));
+        when(bookmarkRepository.countByPostIds(List.of(postId))).thenReturn(Map.of(postId, 2L));
 
         int flushed = flushService.flushSnapshots(2_000);
 
         assertThat(flushed).isEqualTo(1);
         verify(postCounterCache).dirtyPosts(500);
-        verify(snapshotRepository).upsert(postId, 11L, 3L, 5L, 2L, 99.5, 17L);
+        verify(snapshotRepository).upsertBatch(List.of(
+                new PostCounterSnapshot(postId, 11L, 3L, 5L, 2L, 99.5, 17L)
+        ));
         verify(postCounterCache).clearDirtyPosts(List.of(dirtyPost));
+    }
+
+    @Test
+    void flushSnapshotsShouldBatchAuthoritativeReadsAndUpsertsAcrossDirtyPosts() {
+        PostCounterSnapshotRepository snapshotRepository = mock(PostCounterSnapshotRepository.class);
+        PostContentRepository postRepository = mock(PostContentRepository.class);
+        SocialLikeQueryApi likeQueryPort = mock(SocialLikeQueryApi.class);
+        BookmarkRepository bookmarkRepository = mock(BookmarkRepository.class);
+        UUID firstPostId = uuid(311);
+        UUID secondPostId = uuid(312);
+        PostCounterCache.DirtyPost firstDirty = new PostCounterCache.DirtyPost(firstPostId, 21L);
+        PostCounterCache.DirtyPost secondDirty = new PostCounterCache.DirtyPost(secondPostId, 22L);
+        List<UUID> postIds = List.of(firstPostId, secondPostId);
+        when(postCounterCache.dirtyPosts(10)).thenReturn(List.of(firstDirty, secondDirty));
+        when(postCounterCache.isInitialized(firstPostId)).thenReturn(true);
+        when(postCounterCache.isInitialized(secondPostId)).thenReturn(true);
+        when(postCounterCache.get(firstPostId))
+                .thenReturn(new PostCounterSnapshot(firstPostId, 10L, 1L, 2L, 3L, 4.0));
+        when(postCounterCache.get(secondPostId))
+                .thenReturn(new PostCounterSnapshot(secondPostId, 20L, 2L, 3L, 4L, 5.0));
+        when(postRepository.listPostsByIdsAllowDeleted(postIds))
+                .thenReturn(List.of(post(firstPostId), post(secondPostId)));
+        when(likeQueryPort.counts(EntityTypes.POST, postIds))
+                .thenReturn(Map.of(firstPostId, 5L, secondPostId, 6L));
+        when(bookmarkRepository.countByPostIds(postIds))
+                .thenReturn(Map.of(firstPostId, 7L, secondPostId, 8L));
+
+        PostCounterApplicationService flushService = newService(
+                postCounterCache,
+                snapshotRepository,
+                postRepository,
+                likeQueryPort,
+                bookmarkRepository
+        );
+
+        int flushed = flushService.flushSnapshots(10);
+
+        assertThat(flushed).isEqualTo(2);
+        verify(postRepository).listPostsByIdsAllowDeleted(postIds);
+        verify(likeQueryPort).counts(EntityTypes.POST, postIds);
+        verify(bookmarkRepository).countByPostIds(postIds);
+        verify(snapshotRepository).upsertBatch(List.of(
+                new PostCounterSnapshot(firstPostId, 10L, 5L, 5, 7L, 9.5, 21L),
+                new PostCounterSnapshot(secondPostId, 20L, 6L, 5, 8L, 9.5, 22L)
+        ));
+        verify(postCounterCache).clearDirtyPosts(List.of(firstDirty, secondDirty));
     }
 
     @Test
@@ -168,7 +250,7 @@ class PostCounterApplicationServiceTest {
         post.setId(postId);
         post.setCommentCount(8);
         post.setScore(77.5);
-        when(postCounterCache.get(postId)).thenThrow(new IllegalStateException("redis unavailable"));
+        when(postCounterCache.readState(postId)).thenThrow(new IllegalStateException("redis unavailable"));
         when(snapshotRepository.findByPostId(postId))
                 .thenReturn(new PostCounterSnapshot(postId, 21L, 2L, 3L, 4L, 5.0, 19L));
         when(postRepository.getByIdAllowDeleted(postId)).thenReturn(post);
@@ -238,7 +320,8 @@ class PostCounterApplicationServiceTest {
                 null
         );
         prepareInitializedSnapshot(postId);
-        when(postRepository.getByIdAllowDeleted(postId)).thenThrow(new IllegalStateException("post store unavailable"));
+        when(postRepository.listPostsByIdsAllowDeleted(List.of(postId)))
+                .thenThrow(new IllegalStateException("post store unavailable"));
 
         assertFlushFailureRetainsDirty(flushService, snapshotRepository);
     }
@@ -256,8 +339,9 @@ class PostCounterApplicationServiceTest {
                 null
         );
         prepareInitializedSnapshot(postId);
-        when(postRepository.getByIdAllowDeleted(postId)).thenReturn(post(postId));
-        when(likeQueryPort.count(EntityTypes.POST, postId)).thenThrow(new IllegalStateException("like store unavailable"));
+        when(postRepository.listPostsByIdsAllowDeleted(List.of(postId))).thenReturn(List.of(post(postId)));
+        when(likeQueryPort.counts(EntityTypes.POST, List.of(postId)))
+                .thenThrow(new IllegalStateException("like store unavailable"));
 
         assertFlushFailureRetainsDirty(flushService, snapshotRepository);
     }
@@ -276,9 +360,9 @@ class PostCounterApplicationServiceTest {
                 bookmarkRepository
         );
         prepareInitializedSnapshot(postId);
-        when(postRepository.getByIdAllowDeleted(postId)).thenReturn(post(postId));
-        when(likeQueryPort.count(EntityTypes.POST, postId)).thenReturn(3L);
-        when(bookmarkRepository.countByPostId(postId))
+        when(postRepository.listPostsByIdsAllowDeleted(List.of(postId))).thenReturn(List.of(post(postId)));
+        when(likeQueryPort.counts(EntityTypes.POST, List.of(postId))).thenReturn(Map.of(postId, 3L));
+        when(bookmarkRepository.countByPostIds(List.of(postId)))
                 .thenThrow(new IllegalStateException("bookmark store unavailable"));
 
         assertFlushFailureRetainsDirty(flushService, snapshotRepository);
@@ -319,8 +403,10 @@ class PostCounterApplicationServiceTest {
         when(postCounterCache.get(healthyPost)).thenReturn(
                 new PostCounterSnapshot(healthyPost, 3L, 4L, 5L, 6L, 7.0)
         );
-        when(likeQueryPort.count(EntityTypes.POST, healthyPost)).thenReturn(4L);
-        when(bookmarkRepository.countByPostId(healthyPost)).thenReturn(6L);
+        when(likeQueryPort.counts(EntityTypes.POST, List.of(healthyPost)))
+                .thenReturn(Map.of(healthyPost, 4L));
+        when(bookmarkRepository.countByPostIds(List.of(healthyPost)))
+                .thenReturn(Map.of(healthyPost, 6L));
 
         PostCounterApplicationService flushService = newService(
                 postCounterCache,
@@ -333,7 +419,9 @@ class PostCounterApplicationServiceTest {
         assertThatThrownBy(() -> flushService.flushSnapshots(10))
                 .isInstanceOf(IllegalStateException.class)
                 .hasMessage("redis unavailable");
-        verify(snapshotRepository).upsert(healthyPost, 3L, 4L, 5L, 6L, 7.0, 12L);
+        verify(snapshotRepository).upsertBatch(List.of(
+                new PostCounterSnapshot(healthyPost, 3L, 4L, 5L, 6L, 7.0, 12L)
+        ));
         verify(postCounterCache).clearDirtyPosts(List.of(healthyDirty));
     }
 
@@ -672,15 +760,7 @@ class PostCounterApplicationServiceTest {
             PostCounterSnapshotRepository snapshotRepository
     ) {
         assertThatThrownBy(() -> flushService.flushSnapshots(10)).isInstanceOf(RuntimeException.class);
-        verify(snapshotRepository, never()).upsert(
-                any(),
-                anyLong(),
-                anyLong(),
-                anyLong(),
-                anyLong(),
-                anyDouble(),
-                anyLong()
-        );
+        verify(snapshotRepository, never()).upsertBatch(any());
         verify(postCounterCache, never()).clearDirtyPosts(any());
     }
 

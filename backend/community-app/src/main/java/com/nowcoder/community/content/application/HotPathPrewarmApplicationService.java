@@ -1,6 +1,5 @@
 package com.nowcoder.community.content.application;
 
-import com.nowcoder.community.content.application.result.PostDetailResult;
 import com.nowcoder.community.content.application.result.PostSummaryResult;
 import com.nowcoder.community.content.domain.model.Category;
 import com.nowcoder.community.content.domain.model.DiscussPost;
@@ -61,18 +60,15 @@ public class HotPathPrewarmApplicationService {
         int pageSize = Math.max(1, Math.min(50, hotPathProperties.getPrewarm().getPageSize()));
         int boardLimit = Math.max(0, hotPathProperties.getPrewarm().getBoardLimit());
         String rankVersion = feedProperties.getHotRankVersion();
-        Set<UUID> warmedDetailIds = new LinkedHashSet<>();
+        Set<UUID> detailIds = new LinkedHashSet<>();
         int feedPages = 0;
         int summaries = 0;
-        int details = 0;
 
         feedCache.writeRankVersion(rankVersion);
         for (int page = 0; page < pages; page++) {
             List<DiscussPost> posts = safePosts(postRepository.listPosts(page, pageSize, PostContentRepository.ORDER_HOT));
-            WarmCounts counts = warmPosts(posts, null, rankVersion, warmedDetailIds);
+            summaries += warmPosts(posts, null, rankVersion, detailIds);
             feedPages += posts.isEmpty() ? 0 : 1;
-            summaries += counts.summaries();
-            details += counts.details();
         }
 
         int boards = 0;
@@ -86,54 +82,46 @@ public class HotPathPrewarmApplicationService {
             UUID boardId = category.getId();
             for (int page = 0; page < pages; page++) {
                 List<DiscussPost> posts = safePosts(postRepository.listPosts(page, pageSize, PostContentRepository.ORDER_HOT, boardId, null));
-                WarmCounts counts = warmPosts(posts, boardId, rankVersion, warmedDetailIds);
+                summaries += warmPosts(posts, boardId, rankVersion, detailIds);
                 feedPages += posts.isEmpty() ? 0 : 1;
-                summaries += counts.summaries();
-                details += counts.details();
             }
         }
+        int details = detailIds.isEmpty()
+                ? 0
+                : postReadApplicationService.prewarmDetails(List.copyOf(detailIds));
         return new HotPathPrewarmResult(feedPages, summaries, details);
     }
 
-    private WarmCounts warmPosts(List<DiscussPost> posts, UUID boardId, String rankVersion, Set<UUID> warmedDetailIds) {
+    private int warmPosts(
+            List<DiscussPost> posts,
+            UUID boardId,
+            String rankVersion,
+            Set<UUID> detailIds
+    ) {
         List<DiscussPost> validPosts = safePosts(posts).stream()
                 .filter(post -> post != null && post.getId() != null)
                 .toList();
         if (validPosts.isEmpty()) {
-            return new WarmCounts(0, 0);
+            return 0;
+        }
+        List<PostFeedCache.HotProjectionUpdate> updates = validPosts.stream()
+                .map(post -> new PostFeedCache.HotProjectionUpdate(
+                        projectionEntry(post),
+                        post.getAggregateVersion(),
+                        post.getScoreVersion()
+                ))
+                .toList();
+        if (boardId == null) {
+            feedCache.upsertGlobalHotBatch(updates, rankVersion);
+        } else {
+            feedCache.upsertBoardHotBatch(boardId, updates, rankVersion);
         }
         for (DiscussPost post : validPosts) {
-            if (boardId == null) {
-                feedCache.upsertGlobalHot(
-                        projectionEntry(post),
-                        rankVersion,
-                        post.getAggregateVersion(),
-                        post.getScoreVersion()
-                );
-            } else {
-                feedCache.upsertBoardHot(
-                        boardId,
-                        projectionEntry(post),
-                        rankVersion,
-                        post.getAggregateVersion(),
-                        post.getScoreVersion()
-                );
-            }
+            detailIds.add(post.getId());
         }
 
         List<PostSummaryResult> summaryResults = safeSummaries(summaryLoader.prewarmCurrentPosts(validPosts));
-
-        int details = 0;
-        for (DiscussPost post : validPosts) {
-            if (!warmedDetailIds.add(post.getId())) {
-                continue;
-            }
-            PostDetailResult detail = postReadApplicationService.getPostDetail(null, post.getId());
-            if (detail != null) {
-                details++;
-            }
-        }
-        return new WarmCounts(summaryResults.size(), details);
+        return summaryResults.size();
     }
 
     private static PostFeedCache.HotProjectionEntry projectionEntry(DiscussPost post) {
@@ -151,9 +139,6 @@ public class HotPathPrewarmApplicationService {
 
     private static List<Category> safeCategories(List<Category> categories) {
         return categories == null ? List.of() : new ArrayList<>(categories);
-    }
-
-    private record WarmCounts(int summaries, int details) {
     }
 
     public record HotPathPrewarmResult(

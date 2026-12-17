@@ -76,19 +76,18 @@ public class MyBatisRoomMemberRepository implements RoomMemberRepository {
     }
 
     private long nextMembershipProjectionVersion() {
-        ensureMembershipVersionCounter();
         Long current = mapper.selectMembershipVersionForUpdate(MEMBERSHIP_VERSION_COUNTER_ID);
+        if (current == null) {
+            try {
+                mapper.insertMembershipVersionCounter(MEMBERSHIP_VERSION_COUNTER_ID);
+            } catch (DuplicateKeyException ignored) {
+                // initialized concurrently
+            }
+            current = mapper.selectMembershipVersionForUpdate(MEMBERSHIP_VERSION_COUNTER_ID);
+        }
         long next = Math.addExact(current == null ? 0L : current, 1L);
         mapper.updateMembershipVersion(MEMBERSHIP_VERSION_COUNTER_ID, next);
         return next;
-    }
-
-    private void ensureMembershipVersionCounter() {
-        try {
-            mapper.insertMembershipVersionCounter(MEMBERSHIP_VERSION_COUNTER_ID);
-        } catch (DuplicateKeyException ignored) {
-            // already initialized
-        }
     }
 
     private void insertMembershipVersionLog(long version, UUID roomId, UUID userId, boolean active) {

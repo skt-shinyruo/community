@@ -286,26 +286,24 @@ public class FeedReadApplicationService {
 
     private void warmFeedCache(List<DiscussPost> posts, UUID boardId, String rankVersion) {
         postFeedCache.writeRankVersion(rankVersion);
-        for (DiscussPost post : posts) {
-            if (post == null || post.getId() == null) {
-                continue;
-            }
-            if (boardId == null) {
-                postFeedCache.upsertGlobalHot(
+        if (posts == null || posts.isEmpty()) {
+            return;
+        }
+        List<PostFeedCache.HotProjectionUpdate> updates = posts.stream()
+                .filter(post -> post != null && post.getId() != null)
+                .map(post -> new PostFeedCache.HotProjectionUpdate(
                         projectionEntry(post),
-                        rankVersion,
                         post.getAggregateVersion(),
                         post.getScoreVersion()
-                );
-                continue;
-            }
-            postFeedCache.upsertBoardHot(
-                    boardId,
-                    projectionEntry(post),
-                    rankVersion,
-                    post.getAggregateVersion(),
-                    post.getScoreVersion()
-            );
+                ))
+                .toList();
+        if (updates.isEmpty()) {
+            return;
+        }
+        if (boardId == null) {
+            postFeedCache.upsertGlobalHotBatch(updates, rankVersion);
+        } else {
+            postFeedCache.upsertBoardHotBatch(boardId, updates, rankVersion);
         }
     }
 

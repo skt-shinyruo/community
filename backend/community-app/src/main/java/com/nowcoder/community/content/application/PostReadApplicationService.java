@@ -25,11 +25,15 @@ import com.nowcoder.community.content.application.PostReadTransactionOperations.
 import com.nowcoder.community.content.application.PostReadTransactionOperations.SummarySnapshot;
 import org.springframework.stereotype.Service;
 
+import java.time.Instant;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.UUID;
+import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.ExecutionException;
 
 import static com.nowcoder.community.common.exception.CommonErrorCode.UNAUTHORIZED;
 import static com.nowcoder.community.common.exception.CommonErrorCode.INVALID_ARGUMENT;
@@ -57,6 +61,8 @@ public class PostReadApplicationService implements PostScanQueryApi, PostReadQue
     private final ContentHotPathProperties hotPathProperties;
     private final HotPathSingleFlight hotPathSingleFlight;
     private final PostReadTransactionOperations readTransactionOperations;
+    private final ConcurrentHashMap<UUID, CompletableFuture<VersionedPostDetail>> inflightDetailLoads =
+            new ConcurrentHashMap<>();
 
     public PostReadApplicationService(
             PostContentRepository postContentPort,
@@ -163,23 +169,80 @@ public class PostReadApplicationService implements PostScanQueryApi, PostReadQue
         if (postIds != null && postIds.size() > MAX_BATCH_POST_IDS) {
             throw new BusinessException(INVALID_ARGUMENT, "postIds cannot exceed " + MAX_BATCH_POST_IDS);
         }
-        return postFeedSummaryLoader.readSnapshot(readTransactionOperations.listPostsByIds(postIds));
+        return postFeedSummaryLoader.readSummaries(postIds);
     }
 
     public PostDetailResult getPostDetail(UUID currentUserId, UUID postId) {
+        return readPostDetail(currentUserId, postId).detail();
+    }
+
+    public PostDetailResult viewPostDetail(UUID currentUserId, UUID postId, String viewerKey, Instant viewedAt) {
+        DetailWithCounters view = readPostDetail(currentUserId, postId);
+        postCounterApplicationService.recordView(
+                new PostCounterApplicationService.RecordPostViewCommand(postId, viewerKey, viewedAt),
+                view.counters()
+        );
+        return view.detail();
+    }
+
+    private DetailWithCounters readPostDetail(UUID currentUserId, UUID postId) {
         PostDetailResult cached = safeGetDetailCache(postId);
         if (cached != null) {
-            return applyViewerOverlay(currentUserId, applyCounterOverlay(cached));
+            CounterOverlay overlay = applyCounterOverlay(cached);
+            return new DetailWithCounters(
+                    applyViewerOverlay(currentUserId, overlay.detail()),
+                    overlay.counters()
+            );
         }
-        VersionedPostDetail loaded = hotPathSingleFlight.execute(
-                "post_detail",
-                postId.toString(),
-                hotPathProperties.getSingleFlight().ttl(),
-                () -> loadPostDetailShell(postId),
-                () -> loadPostDetailShell(postId)
+        VersionedPostDetail loaded = loadDetailShellCoalesced(postId);
+        CounterOverlay overlay = applyCounterOverlay(loaded.detail());
+        return new DetailWithCounters(
+                applyViewerOverlay(currentUserId, overlay.detail()),
+                overlay.counters()
         );
-        safePutDetailCache(postId, loaded.detail(), loaded.aggregateVersion());
-        return applyViewerOverlay(currentUserId, applyCounterOverlay(loaded.detail()));
+    }
+
+    private VersionedPostDetail loadDetailShellCoalesced(UUID postId) {
+        CompletableFuture<VersionedPostDetail> attempt = new CompletableFuture<>();
+        CompletableFuture<VersionedPostDetail> existing = inflightDetailLoads.putIfAbsent(postId, attempt);
+        if (existing != null) {
+            return awaitDetailLoad(existing);
+        }
+        try {
+            VersionedPostDetail loaded = hotPathSingleFlight.execute(
+                    "post_detail",
+                    postId.toString(),
+                    hotPathProperties.getSingleFlight().ttl(),
+                    () -> loadPostDetailShell(postId),
+                    () -> loadPostDetailShell(postId)
+            );
+            safePutDetailCache(postId, loaded.detail(), loaded.aggregateVersion());
+            attempt.complete(loaded);
+            return loaded;
+        } catch (RuntimeException | Error exception) {
+            attempt.completeExceptionally(exception);
+            throw exception;
+        } finally {
+            inflightDetailLoads.remove(postId, attempt);
+        }
+    }
+
+    private static VersionedPostDetail awaitDetailLoad(CompletableFuture<VersionedPostDetail> attempt) {
+        try {
+            return attempt.get();
+        } catch (InterruptedException exception) {
+            Thread.currentThread().interrupt();
+            throw new IllegalStateException("post detail load interrupted", exception);
+        } catch (ExecutionException exception) {
+            Throwable cause = exception.getCause();
+            if (cause instanceof RuntimeException runtimeException) {
+                throw runtimeException;
+            }
+            if (cause instanceof Error error) {
+                throw error;
+            }
+            throw new IllegalStateException("post detail load failed", cause);
+        }
     }
 
     private PostDetailResult safeGetDetailCache(UUID postId) {
@@ -213,17 +276,54 @@ public class PostReadApplicationService implements PostScanQueryApi, PostReadQue
         return new VersionedPostDetail(detail, post.getAggregateVersion());
     }
 
-    private PostDetailResult applyCounterOverlay(PostDetailResult detail) {
+    public int prewarmDetails(List<UUID> postIds) {
+        if (postIds == null || postIds.isEmpty()) {
+            return 0;
+        }
+        List<UUID> cleanIds = postIds.stream()
+                .filter(Objects::nonNull)
+                .distinct()
+                .toList();
+        int warmed = 0;
+        for (int start = 0; start < cleanIds.size(); start += MAX_BATCH_POST_IDS) {
+            List<UUID> chunk = cleanIds.subList(start, Math.min(cleanIds.size(), start + MAX_BATCH_POST_IDS));
+            Map<UUID, DetailSnapshot> snapshots = readTransactionOperations.getDetails(chunk);
+            if (snapshots == null || snapshots.isEmpty()) {
+                continue;
+            }
+            for (UUID postId : chunk) {
+                DetailSnapshot snapshot = snapshots.get(postId);
+                if (snapshot == null || snapshot.post() == null) {
+                    continue;
+                }
+                DiscussPost post = snapshot.post();
+                PostDetailResult detail = postDetailAssembler.assemble(
+                        post,
+                        snapshot.blocks(),
+                        snapshot.mediaAssets(),
+                        snapshot.tags(),
+                        0L,
+                        false,
+                        false
+                );
+                safePutDetailCache(postId, detail, post.getAggregateVersion());
+                warmed++;
+            }
+        }
+        return warmed;
+    }
+
+    private CounterOverlay applyCounterOverlay(PostDetailResult detail) {
         if (detail == null) {
-            return null;
+            return new CounterOverlay(null, null);
         }
         PostCounterSnapshot counters;
         try {
-            counters = postCounterApplicationService.read(detail.id());
+            counters = postCounterApplicationService.readForDetail(detail.id());
         } catch (RuntimeException ignored) {
-            return detail;
+            return new CounterOverlay(detail, null);
         }
-        return new PostDetailResult(
+        PostDetailResult overlaid = new PostDetailResult(
                 detail.id(),
                 detail.userId(),
                 detail.title(),
@@ -241,6 +341,7 @@ public class PostReadApplicationService implements PostScanQueryApi, PostReadQue
                 detail.liked(),
                 detail.bookmarked()
         );
+        return new CounterOverlay(overlaid, counters);
     }
 
     private PostDetailResult applyViewerOverlay(UUID currentUserId, PostDetailResult detail) {
@@ -373,6 +474,12 @@ public class PostReadApplicationService implements PostScanQueryApi, PostReadQue
             return Math.max(0, fallback);
         }
         return rawCount >= Integer.MAX_VALUE ? Integer.MAX_VALUE : (int) rawCount;
+    }
+
+    private record CounterOverlay(PostDetailResult detail, PostCounterSnapshot counters) {
+    }
+
+    private record DetailWithCounters(PostDetailResult detail, PostCounterSnapshot counters) {
     }
 
     private record VersionedPostDetail(PostDetailResult detail, long aggregateVersion) {

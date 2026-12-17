@@ -16,21 +16,11 @@ import java.util.UUID;
 @Mapper
 public interface UserInboxMapper {
 
-    int insertMissingRoomInboxRows(
-            @Param("roomId") UUID roomId,
-            @Param("fromUserId") UUID fromUserId,
-            @Param("seq") long seq,
-            @Param("messageId") UUID messageId,
-            @Param("content") String content,
-            @Param("createdAt") Instant createdAt
-    );
-
     int applyRoomMessage(
             @Param("roomId") UUID roomId,
             @Param("fromUserId") UUID fromUserId,
             @Param("seq") long seq,
             @Param("messageId") UUID messageId,
-            @Param("content") String content,
             @Param("createdAt") Instant createdAt
     );
 
@@ -93,7 +83,7 @@ public interface UserInboxMapper {
 
     Long selectConversationReadSeq(@Param("conversationId") String conversationId, @Param("userId") UUID userId);
 
-    int insertConversationInbox(
+    int upsertConversationInbox(
             @Param("userId") UUID userId,
             @Param("peerUserId") UUID peerUserId,
             @Param("conversationId") String conversationId,
@@ -104,20 +94,7 @@ public interface UserInboxMapper {
             @Param("content") String content,
             @Param("createdAt") Instant createdAt,
             @Param("lastReadSeq") long lastReadSeq,
-            @Param("unreadCount") long unreadCount
-    );
-
-    int updateConversationInbox(
-            @Param("userId") UUID userId,
-            @Param("peerUserId") UUID peerUserId,
-            @Param("conversationId") String conversationId,
-            @Param("seq") long seq,
-            @Param("messageId") UUID messageId,
-            @Param("fromUserId") UUID fromUserId,
-            @Param("toUserId") UUID toUserId,
-            @Param("content") String content,
-            @Param("createdAt") Instant createdAt,
-            @Param("lastReadSeq") long lastReadSeq,
+            @Param("unreadCount") long unreadCount,
             @Param("senderRow") boolean senderRow
     );
 }

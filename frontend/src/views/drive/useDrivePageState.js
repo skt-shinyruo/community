@@ -70,17 +70,19 @@ export function useDrivePageState() {
 
   const { confirmation, confirm, closeConfirmation, runConfirmation } = useConfirmationState({ isBusy })
 
-  async function reload() {
+  async function reload({ refreshSpace = true } = {}) {
     const token = reloadTracker.begin()
     const scope = session.capture()
-    const includeShares = workspaceState.mode.value === 'shares'
+    const sharesMode = workspaceState.mode.value === 'shares'
     shareWorkflow.invalidate()
     loading.value = true
     error.value = ''
     try {
       const [entryOutcome, shareOutcome] = await Promise.all([
-        entryWorkflow.refresh(),
-        includeShares
+        sharesMode
+          ? Promise.resolve({ stale: false, successCount: 0, failures: [] })
+          : entryWorkflow.refresh({ includeSpace: refreshSpace }),
+        sharesMode
           ? shareWorkflow.refresh()
           : Promise.resolve({ stale: false, successCount: 0, failures: [] })
       ])
@@ -106,7 +108,7 @@ export function useDrivePageState() {
 
   async function navigate(change) {
     if (isBusy.value || !change()) return
-    await reload()
+    await reload({ refreshSpace: false })
   }
 
   const workspace = reactive({

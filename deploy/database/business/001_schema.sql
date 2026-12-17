@@ -96,7 +96,8 @@ CREATE TABLE `comment` (
   KEY `idx_comment_post_root` (`post_id`,`parent_comment_id`,`create_time`,`id`),
   KEY `idx_comment_root_reply` (`root_comment_id`,`parent_comment_id`,`create_time`,`id`),
   KEY `idx_comment_root_cleanup` (`root_comment_id`,`status`,`create_time`,`id`),
-  KEY `idx_comment_user_recent` (`user_id`,`status`,`create_time`,`id`)
+  KEY `idx_comment_user_recent` (`user_id`,`status`,`create_time`,`id`),
+  KEY `idx_comment_post_status_time` (`post_id`,`status`,`create_time`,`id`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 /*!40101 SET character_set_client = @saved_cs_client */;
 
@@ -380,7 +381,8 @@ CREATE TABLE `market_inventory_unit` (
   `create_time` timestamp NULL DEFAULT CURRENT_TIMESTAMP,
   PRIMARY KEY (`inventory_unit_id`),
   KEY `idx_market_inventory_listing_status` (`listing_id`,`status`,`inventory_unit_id`),
-  KEY `idx_market_inventory_listing_page` (`listing_id`,`inventory_unit_id`)
+  KEY `idx_market_inventory_listing_page` (`listing_id`,`inventory_unit_id`),
+  KEY `idx_market_inventory_reserved_order` (`reserved_order_id`,`status`,`inventory_unit_id`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 /*!40101 SET character_set_client = @saved_cs_client */;
 
@@ -538,6 +540,7 @@ CREATE TABLE `notice_record` (
   KEY `idx_notice_record_topic` (`topic`),
   KEY `idx_notice_record_recipient_status` (`recipient_user_id`,`status`),
   KEY `idx_notice_record_recipient_topic_time` (`recipient_user_id`,`topic`,`create_time`),
+  KEY `idx_notice_record_recipient_topic_status` (`recipient_user_id`,`topic`,`status`),
   KEY `idx_notice_record_like_relation` (`recipient_user_id`,`topic`,`source_relation_key`,`status`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 /*!40101 SET character_set_client = @saved_cs_client */;
@@ -626,7 +629,8 @@ CREATE TABLE `post_bookmark` (
   `post_id` binary(16) NOT NULL,
   `create_time` timestamp NULL DEFAULT CURRENT_TIMESTAMP,
   PRIMARY KEY (`user_id`,`post_id`),
-  KEY `idx_post_bookmark_post` (`post_id`,`create_time`)
+  KEY `idx_post_bookmark_post` (`post_id`,`create_time`),
+  KEY `idx_post_bookmark_user_time` (`user_id`,`create_time`,`post_id`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 /*!40101 SET character_set_client = @saved_cs_client */;
 
@@ -861,6 +865,7 @@ CREATE TABLE `social_like_target_state` (
   `source_event_id` varchar(128) COLLATE utf8mb4_unicode_ci DEFAULT NULL,
   `source_version` bigint NOT NULL DEFAULT '0',
   `deleted_at` timestamp NULL DEFAULT NULL,
+  `like_count` bigint NOT NULL DEFAULT '0',
   `updated_at` timestamp NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
   PRIMARY KEY (`entity_type`,`entity_id`),
   KEY `idx_social_like_target_state_status_updated` (`status`,`updated_at`),
@@ -1496,7 +1501,8 @@ CREATE TABLE `im_user_room_inbox` (
   `created_at` timestamp NULL DEFAULT CURRENT_TIMESTAMP,
   `updated_at` timestamp NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
   PRIMARY KEY (`user_id`,`room_id`),
-  KEY `idx_im_user_room_inbox_user_sort` (`user_id`,`sort_at`,`room_id`)
+  KEY `idx_im_user_room_inbox_user_sort` (`user_id`,`sort_at`,`room_id`),
+  KEY `idx_im_user_room_inbox_room_seq` (`room_id`,`last_seq`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 /*!40101 SET character_set_client = @saved_cs_client */;
 

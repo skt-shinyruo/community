@@ -193,6 +193,7 @@ create table if not exists market_inventory_unit (
 
 create index if not exists idx_market_inventory_listing_status on market_inventory_unit(listing_id, status, inventory_unit_id);
 create index if not exists idx_market_inventory_listing_page on market_inventory_unit(listing_id, inventory_unit_id);
+create index if not exists idx_market_inventory_reserved_order on market_inventory_unit(reserved_order_id, status, inventory_unit_id);
 
 create table if not exists market_delivery (
   delivery_id binary(16) primary key,
@@ -542,6 +543,7 @@ create table if not exists post_bookmark (
   primary key (user_id, post_id)
 );
 create index if not exists idx_post_bookmark_post on post_bookmark(post_id, create_time);
+create index if not exists idx_post_bookmark_user_time on post_bookmark(user_id, create_time, post_id);
 
 create table if not exists comment (
   id binary(16) primary key,
@@ -565,6 +567,7 @@ create index if not exists idx_comment_post_root on comment(post_id, parent_comm
 create index if not exists idx_comment_root_reply on comment(root_comment_id, parent_comment_id, create_time, id);
 create index if not exists idx_comment_root_cleanup on comment(root_comment_id, status, create_time, id);
 create index if not exists idx_comment_user_recent on comment(user_id, status, create_time, id);
+create index if not exists idx_comment_post_status_time on comment(post_id, status, create_time, id);
 
 create table if not exists category (
   id binary(16) primary key,
@@ -649,6 +652,7 @@ create table if not exists social_like_target_state (
   source_event_id varchar(128),
   source_version bigint not null default 0,
   deleted_at timestamp,
+  like_count bigint not null default 0,
   updated_at timestamp not null default current_timestamp,
   primary key (entity_type, entity_id),
   constraint ck_social_like_target_state_status check (status in ('ACTIVE', 'DELETED'))
@@ -733,6 +737,9 @@ create table if not exists notice_projection_event_log (
   source_event_id varchar(128) not null primary key,
   create_time datetime not null default current_timestamp
 );
+
+create index if not exists idx_notice_record_recipient_topic_status
+  on notice_record(recipient_user_id, topic, status);
 
 create index if not exists idx_notice_record_like_relation
   on notice_record(recipient_user_id, topic, source_relation_key, status);

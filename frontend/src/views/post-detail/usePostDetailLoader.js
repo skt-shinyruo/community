@@ -57,14 +57,21 @@ export function usePostDetailLoader() {
       if (!postRequestTracker.isCurrent(token)) return
       post.value = resp?.data || null
       actions.applyPostLikeOverlay()
+      // 主帖详情就绪即结束主骨架；作者资料与关注状态并行补齐，不阻塞首屏。
+      loading.value = false
 
-      if (post.value?.userId) {
-        const author = await getUserProfile(post.value.userId).catch(() => null)
-        if (!postRequestTracker.isCurrent(token)) return
-        postAuthor.value = author
-      } else {
-        postAuthor.value = null
-      }
+      const userId = post.value?.userId
+      if (!userId) postAuthor.value = null
+      const profileTask = userId
+        ? getUserProfile(userId)
+          .catch(() => null)
+          .then((author) => {
+            if (!postRequestTracker.isCurrent(token)) return
+            postAuthor.value = author
+          })
+        : Promise.resolve()
+      const followTask = actions.loadFollowStatus()
+      await Promise.all([profileTask, followTask])
     } catch (cause) {
       if (postRequestTracker.isCurrent(token)) error.value = cause?.message || '加载失败'
     } finally {
@@ -78,8 +85,7 @@ export function usePostDetailLoader() {
     meUserId,
     post,
     captureViewScope,
-    isCurrentViewScope,
-    refreshPost: loadPost
+    isCurrentViewScope
   })
 
   async function reload() {
@@ -94,11 +100,8 @@ export function usePostDetailLoader() {
       prefs.clear()
     }
     if (!isCurrentViewScope(scope)) return
-    await loadPost()
-    if (!isCurrentViewScope(scope)) return
-    await discussion.load()
-    if (!isCurrentViewScope(scope)) return
-    await actions.loadFollowStatus()
+    // 主帖与评论相互独立：拉黑上下文就绪后并发读取，失效响应由各自 tracker/scope 丢弃。
+    await Promise.all([loadPost(), discussion.load()])
   }
 
   actions = usePostDetailActions({

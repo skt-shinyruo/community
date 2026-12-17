@@ -39,26 +39,42 @@ public class RoomLocalPresenceService {
     }
 
     public void joinLocalRoom(UUID roomId, ConnectionState connection) {
-        reconcileLocalMembership(roomId, connection, true);
+        reconcileLifecycleMembership(roomId, connection, true);
     }
 
     public void leaveLocalRoom(UUID roomId, ConnectionState connection) {
-        reconcileLocalMembership(roomId, connection, false);
+        reconcileLifecycleMembership(roomId, connection, false);
     }
 
     public void reconcileLocalMembership(UUID roomId, ConnectionState connection, boolean expectedMember) {
+        reconcileMembership(roomId, connection, expectedMember, true);
+    }
+
+    private void reconcileLifecycleMembership(UUID roomId, ConnectionState connection, boolean expectedMember) {
+        reconcileMembership(roomId, connection, expectedMember, false);
+    }
+
+    private void reconcileMembership(
+            UUID roomId,
+            ConnectionState connection,
+            boolean expectedMember,
+            boolean reconcileWhenUnchanged
+    ) {
         if (roomId == null || connection == null) {
             return;
         }
         synchronized (lockFor(roomId)) {
+            boolean occupancyChanged;
             if (expectedMember) {
                 connection.joinRoom(roomId);
-                roomLocalIndex.add(roomId, connection.connectionId());
+                occupancyChanged = roomLocalIndex.add(roomId, connection.connectionId());
             } else {
                 connection.leaveRoom(roomId);
-                roomLocalIndex.remove(roomId, connection.connectionId());
+                occupancyChanged = roomLocalIndex.remove(roomId, connection.connectionId());
             }
-            reconcilePresenceLocked(roomId);
+            if (occupancyChanged || reconcileWhenUnchanged) {
+                reconcilePresenceLocked(roomId);
+            }
         }
     }
 

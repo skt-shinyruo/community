@@ -35,24 +35,11 @@ public class MyBatisUserInboxRepository implements UserInboxRepository {
 
     @Override
     public void applyRoomMessage(RoomMessageRecord message) {
-        insertMissingRoomInboxRows(message);
         mapper.applyRoomMessage(
                 message.roomId(),
                 message.fromUserId(),
                 message.seq(),
                 message.messageId(),
-                message.content(),
-                message.createdAt()
-        );
-    }
-
-    private void insertMissingRoomInboxRows(RoomMessageRecord message) {
-        mapper.insertMissingRoomInboxRows(
-                message.roomId(),
-                message.fromUserId(),
-                message.seq(),
-                message.messageId(),
-                message.content(),
                 message.createdAt()
         );
     }
@@ -141,33 +128,7 @@ public class MyBatisUserInboxRepository implements UserInboxRepository {
     ) {
         long currentLastReadSeq = readConversationReadSeq(message.conversationId(), userId);
         long lastReadSeq = senderRow ? Math.max(currentLastReadSeq, message.seq()) : currentLastReadSeq;
-        try {
-            insertConversationInbox(userId, peerUserId, message, lastReadSeq, Math.max(0L, message.seq() - lastReadSeq));
-        } catch (DuplicateKeyException ignore) {
-            mapper.updateConversationInbox(
-                    userId,
-                    peerUserId,
-                    message.conversationId(),
-                    message.seq(),
-                    message.messageId(),
-                    message.fromUserId(),
-                    message.toUserId(),
-                    message.content(),
-                    message.createdAt(),
-                    lastReadSeq,
-                    senderRow
-            );
-        }
-    }
-
-    private void insertConversationInbox(
-            UUID userId,
-            UUID peerUserId,
-            PrivateMessageRecord message,
-            long lastReadSeq,
-            long unreadCount
-    ) {
-        mapper.insertConversationInbox(
+        mapper.upsertConversationInbox(
                 userId,
                 peerUserId,
                 message.conversationId(),
@@ -178,7 +139,8 @@ public class MyBatisUserInboxRepository implements UserInboxRepository {
                 message.content(),
                 message.createdAt(),
                 lastReadSeq,
-                unreadCount
+                Math.max(0L, message.seq() - lastReadSeq),
+                senderRow
         );
     }
 

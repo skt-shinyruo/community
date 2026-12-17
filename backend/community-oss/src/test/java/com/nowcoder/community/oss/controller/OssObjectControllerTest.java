@@ -17,6 +17,8 @@ import com.nowcoder.community.oss.application.result.ObjectLifecycleResult;
 import com.nowcoder.community.oss.application.result.ObjectMetadataResult;
 import com.nowcoder.community.oss.application.result.ObjectSignedUrlResult;
 import com.nowcoder.community.oss.application.result.ObjectUploadSessionResult;
+import com.nowcoder.community.oss.application.result.PublicFileMetadata;
+import com.nowcoder.community.oss.application.result.PublicFileResolution;
 import org.junit.jupiter.api.Test;
 import org.mockito.ArgumentCaptor;
 import org.springframework.http.MediaType;
@@ -268,7 +270,15 @@ class OssObjectControllerTest {
         ObjectQueryApplicationService queryService = mock(ObjectQueryApplicationService.class);
         UUID objectId = uuid(1);
         UUID versionId = uuid(2);
-        when(queryService.resolvePublicFile(objectId + "/" + versionId + "/avatar.png")).thenReturn(new ObjectDownloadResult(
+        String filePath = objectId + "/" + versionId + "/avatar.png";
+        PublicFileResolution resolution = new PublicFileResolution(
+                new PublicFileMetadata(
+                        "image/png", 6, "etag-1", "public, max-age=31536000, immutable", "avatar.png"),
+                "community-oss",
+                "objects/avatar.png"
+        );
+        when(queryService.resolvePublicFileResolution(filePath)).thenReturn(resolution);
+        when(queryService.openPublicFile(resolution)).thenReturn(new ObjectDownloadResult(
                 new ByteArrayInputStream("avatar".getBytes()),
                 "image/png",
                 6,

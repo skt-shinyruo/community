@@ -125,7 +125,7 @@ describe('useDrivePageState', () => {
     expect(state.entries.quota).toMatchObject({ quotaBytes: 1000 })
   })
 
-  it('switching to the shares mode reloads both entries and persisted shares', async () => {
+  it('switching to the shares mode loads persisted shares without refetching files', async () => {
     listDriveSharesMock.mockResolvedValueOnce({
       data: {
         items: [{
@@ -151,6 +151,8 @@ describe('useDrivePageState', () => {
 
     expect(state.shares.items).toHaveLength(1)
     expect(state.shares.items[0]).toMatchObject({ shareId: 'share-1', shareUrl: expect.stringContaining('/drive/s/token-1') })
+    expect(listDriveEntries).toHaveBeenCalledTimes(1)
+    expect(listDriveShares).toHaveBeenCalledTimes(1)
   })
 
   it('navigating folders requests the child entries of the opened folder', async () => {
@@ -166,6 +168,7 @@ describe('useDrivePageState', () => {
     await flushPromises()
 
     expect(listDriveEntries).toHaveBeenLastCalledWith({ parentId: 'folder-1' })
+    expect(getDriveSpace).toHaveBeenCalledTimes(1)
     expect(state.workspace.currentFolderLabel).toContain('文档')
   })
 

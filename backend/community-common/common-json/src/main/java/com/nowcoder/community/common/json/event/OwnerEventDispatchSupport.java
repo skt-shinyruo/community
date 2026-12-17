@@ -5,7 +5,9 @@ import com.nowcoder.community.common.json.JsonCodecException;
 import java.time.Instant;
 import java.util.Objects;
 import java.util.UUID;
+import java.util.concurrent.CompletableFuture;
 import java.util.function.BiConsumer;
+import java.util.function.BiFunction;
 import java.util.function.Consumer;
 import java.util.function.Function;
 
@@ -16,6 +18,7 @@ public final class OwnerEventDispatchSupport<E> {
     private final Consumer<E> typedPayloadValidator;
     private final Function<E, ? extends Metadata> metadataMapper;
     private final BiConsumer<String, E> dispatcher;
+    private final BiFunction<String, E, CompletableFuture<Void>> asyncDispatcher;
     private final boolean versioned;
 
     private OwnerEventDispatchSupport(
@@ -24,6 +27,7 @@ public final class OwnerEventDispatchSupport<E> {
             Consumer<E> typedPayloadValidator,
             Function<E, ? extends Metadata> metadataMapper,
             BiConsumer<String, E> dispatcher,
+            BiFunction<String, E, CompletableFuture<Void>> asyncDispatcher,
             boolean versioned
     ) {
         this.owner = Objects.requireNonNull(owner, "owner must not be null");
@@ -34,6 +38,7 @@ public final class OwnerEventDispatchSupport<E> {
         );
         this.metadataMapper = Objects.requireNonNull(metadataMapper, "metadataMapper must not be null");
         this.dispatcher = Objects.requireNonNull(dispatcher, "dispatcher must not be null");
+        this.asyncDispatcher = Objects.requireNonNull(asyncDispatcher, "asyncDispatcher must not be null");
         this.versioned = versioned;
     }
 
@@ -44,12 +49,34 @@ public final class OwnerEventDispatchSupport<E> {
             Function<E, EnvelopeMetadata> metadataMapper,
             BiConsumer<String, E> dispatcher
     ) {
+        return basic(
+                owner,
+                deserializer,
+                typedPayloadValidator,
+                metadataMapper,
+                dispatcher,
+                (eventKey, event) -> {
+                    dispatcher.accept(eventKey, event);
+                    return CompletableFuture.completedFuture(null);
+                }
+        );
+    }
+
+    public static <E> OwnerEventDispatchSupport<E> basic(
+            String owner,
+            Function<String, E> deserializer,
+            Consumer<E> typedPayloadValidator,
+            Function<E, EnvelopeMetadata> metadataMapper,
+            BiConsumer<String, E> dispatcher,
+            BiFunction<String, E, CompletableFuture<Void>> asyncDispatcher
+    ) {
         return new OwnerEventDispatchSupport<>(
                 owner,
                 deserializer,
                 typedPayloadValidator,
                 metadataMapper,
                 dispatcher,
+                asyncDispatcher,
                 false
         );
     }
@@ -61,17 +88,50 @@ public final class OwnerEventDispatchSupport<E> {
             Function<E, VersionedEnvelopeMetadata> metadataMapper,
             BiConsumer<String, E> dispatcher
     ) {
+        return versioned(
+                owner,
+                deserializer,
+                typedPayloadValidator,
+                metadataMapper,
+                dispatcher,
+                (eventKey, event) -> {
+                    dispatcher.accept(eventKey, event);
+                    return CompletableFuture.completedFuture(null);
+                }
+        );
+    }
+
+    public static <E> OwnerEventDispatchSupport<E> versioned(
+            String owner,
+            Function<String, E> deserializer,
+            Consumer<E> typedPayloadValidator,
+            Function<E, VersionedEnvelopeMetadata> metadataMapper,
+            BiConsumer<String, E> dispatcher,
+            BiFunction<String, E, CompletableFuture<Void>> asyncDispatcher
+    ) {
         return new OwnerEventDispatchSupport<>(
                 owner,
                 deserializer,
                 typedPayloadValidator,
                 metadataMapper,
                 dispatcher,
+                asyncDispatcher,
                 true
         );
     }
 
     public void dispatch(String eventKey, String payloadJson) {
+        E event = decodeAndValidate(payloadJson);
+        dispatcher.accept(eventKey, event);
+    }
+
+    public CompletableFuture<Void> dispatchAsync(String eventKey, String payloadJson) {
+        E event = decodeAndValidate(payloadJson);
+        CompletableFuture<Void> future = asyncDispatcher.apply(eventKey, event);
+        return Objects.requireNonNull(future, owner + " event async dispatcher returned null future");
+    }
+
+    private E decodeAndValidate(String payloadJson) {
         if (payloadJson == null || payloadJson.isBlank()) {
             throw new IllegalStateException(message("is blank"));
         }
@@ -83,7 +143,7 @@ public final class OwnerEventDispatchSupport<E> {
         if (versioned) {
             validateVersioned((VersionedEnvelopeMetadata) metadata);
         }
-        dispatcher.accept(eventKey, event);
+        return event;
     }
 
     private E decode(String payloadJson) {

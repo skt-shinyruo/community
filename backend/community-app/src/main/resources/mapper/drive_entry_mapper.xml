@@ -109,6 +109,33 @@
         order by created_at asc, entry_id asc
     </select>
 
+    <update id="trashActive">
+        update drive_entry
+        set status = 'TRASHED',
+            trashed_at = #{trashedAt},
+            delete_after = #{deleteAfter},
+            trash_root_id = #{trashRootId, jdbcType=BINARY},
+            updated_at = #{trashedAt}
+        where space_id = #{spaceId, jdbcType=BINARY}
+          and status = 'ACTIVE'
+          and entry_id in
+        <foreach collection="entryIds" item="entryId" open="(" separator="," close=")">
+            #{entryId, jdbcType=BINARY}
+        </foreach>
+    </update>
+
+    <update id="restoreTrashedDescendants">
+        update drive_entry
+        set status = 'ACTIVE',
+            trashed_at = null,
+            delete_after = null,
+            trash_root_id = null,
+            updated_at = #{updatedAt}
+        where space_id = #{spaceId, jdbcType=BINARY}
+          and status = 'TRASHED'
+          and trash_root_id = #{trashRootId, jdbcType=BINARY}
+    </update>
+
     <insert id="insert" parameterType="com.nowcoder.community.drive.infrastructure.persistence.dataobject.DriveEntryDataObject">
         insert into drive_entry(
             entry_id, space_id, parent_id, parent_key, active_name, type, name, object_id, version_id,

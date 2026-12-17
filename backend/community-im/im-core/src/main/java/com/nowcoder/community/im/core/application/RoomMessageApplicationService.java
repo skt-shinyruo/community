@@ -47,8 +47,8 @@ public class RoomMessageApplicationService {
                 message.fromUserId(),
                 message.createdAt().toEpochMilli()
         );
-        userInboxRepository.applyRoomMessage(message);
         if (result.created()) {
+            userInboxRepository.applyRoomMessage(message);
             outboxEnqueuer.enqueueRoomPersisted(event);
         }
         outboxEnqueuer.enqueueRoomCommitted(new RoomMessageCommittedEvent(

@@ -8,6 +8,7 @@ import com.nowcoder.community.content.contracts.event.PostPayload;
 import com.nowcoder.community.content.contracts.event.PostScorePayload;
 import com.nowcoder.community.search.application.SearchPostProjectionApplicationService;
 import com.nowcoder.community.search.application.SearchPostProjectionApplicationService.ProjectPostCommand;
+import com.nowcoder.community.search.application.SearchPostProjectionApplicationService.UpdatePostScoreCommand;
 import org.springframework.kafka.annotation.KafkaListener;
 import org.springframework.stereotype.Component;
 import org.springframework.util.StringUtils;
@@ -51,10 +52,12 @@ public class SearchPostProjectionKafkaListener {
                     || payload.scoreVersion() != event.version()) {
                 throw malformed(event);
             }
-            searchPostProjectionApplicationService.projectPost(new ProjectPostCommand(
+            searchPostProjectionApplicationService.updatePostScore(new UpdatePostScoreCommand(
                     payload.postId(),
                     event.eventId(),
-                    payload.aggregateVersion()
+                    payload.aggregateVersion(),
+                    payload.scoreVersion(),
+                    payload.score()
             ));
             return;
         }

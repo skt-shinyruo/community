@@ -103,6 +103,8 @@ class CommentApplicationServiceTest {
         interactionActionApi = mock(SocialInteractionActionApi.class);
         eventPublisher = mock(ContentEventPublisher.class);
         when(postContentPort.incrementActiveCommentCount(any(UUID.class), anyInt())).thenReturn(2L);
+        when(postContentPort.adjustActiveCommentCount(any(UUID.class), anyInt()))
+                .thenReturn(new PostContentRepository.ActiveCommentCountUpdate(2L, POST_BOARD_ID));
         deletionOperations = new CommentDeletionTransactionOperations(
                 commentRepository,
                 postContentPort,
@@ -582,7 +584,6 @@ class CommentApplicationServiceTest {
         when(commentRepository.findSnapshot(commentId)).thenReturn(Optional.of(existing));
         when(commentRepository.apply(any(CommentDeletion.class)))
                 .thenReturn(CommentDeletionResult.applied(affected));
-        when(postContentPort.getByIdAllowDeleted(postId)).thenReturn(post(postId, uuid(2)));
 
         beginTransactionSynchronization();
         service.deleteByAuthor(userId, postId, commentId);
@@ -590,7 +591,7 @@ class CommentApplicationServiceTest {
         var inOrder = inOrder(commentRepository, postContentPort);
         inOrder.verify(commentRepository).findSnapshot(commentId);
         inOrder.verify(commentRepository).apply(any(CommentDeletion.class));
-        inOrder.verify(postContentPort).incrementActiveCommentCount(postId, -3);
+        inOrder.verify(postContentPort).adjustActiveCommentCount(postId, -3);
         verifyNoInteractions(postCounterCache, commentPageCache);
 
         commitTransactionSynchronization();
@@ -622,22 +623,21 @@ class CommentApplicationServiceTest {
 
         service.deleteByAuthor(userId, postId, commentId);
 
-        ArgumentCaptor<CommentPayload> eventCaptor = ArgumentCaptor.forClass(CommentPayload.class);
-        verify(eventPublisher, times(3)).publishCommentDeleted(eventCaptor.capture());
-        assertThat(eventCaptor.getAllValues())
+        List<CommentPayload> events = capturePublishedCommentDeletes();
+        assertThat(events)
                 .extracting(CommentPayload::commentId)
                 .containsExactly(commentId, replyId, nestedReplyId);
-        assertThat(eventCaptor.getAllValues()).extracting(CommentPayload::postId)
+        assertThat(events).extracting(CommentPayload::postId)
                 .containsExactly(postId, postId, postId);
-        assertThat(eventCaptor.getAllValues()).extracting(CommentPayload::userId)
+        assertThat(events).extracting(CommentPayload::userId)
                 .containsExactly(userId, replyAuthorId, nestedReplyAuthorId);
-        assertThat(eventCaptor.getAllValues()).extracting(CommentPayload::entityType)
+        assertThat(events).extracting(CommentPayload::entityType)
                 .containsExactly(EntityTypes.POST, EntityTypes.COMMENT, EntityTypes.COMMENT);
-        assertThat(eventCaptor.getAllValues()).extracting(CommentPayload::entityId)
+        assertThat(events).extracting(CommentPayload::entityId)
                 .containsExactly(postId, commentId, commentId);
-        assertThat(eventCaptor.getAllValues()).extracting(CommentPayload::postAggregateVersion)
+        assertThat(events).extracting(CommentPayload::postAggregateVersion)
                 .containsOnly(2L);
-        assertThat(eventCaptor.getAllValues()).allSatisfy(event -> assertThat(event.createTime()).isNotNull());
+        assertThat(events).allSatisfy(event -> assertThat(event.createTime()).isNotNull());
     }
 
     @Test
@@ -676,10 +676,8 @@ class CommentApplicationServiceTest {
 
         service.deleteByAuthor(userId, postId, commentId);
 
-        verify(postContentPort).incrementActiveCommentCount(postId, -2);
-        ArgumentCaptor<CommentPayload> events = ArgumentCaptor.forClass(CommentPayload.class);
-        verify(eventPublisher, times(2)).publishCommentDeleted(events.capture());
-        assertThat(events.getAllValues())
+        verify(postContentPort).adjustActiveCommentCount(postId, -2);
+        assertThat(capturePublishedCommentDeletes())
                 .extracting(CommentPayload::commentId)
                 .containsExactly(commentId, nestedReplyId)
                 .doesNotContain(replyId);
@@ -697,7 +695,9 @@ class CommentApplicationServiceTest {
         service.deleteByAuthor(userId, postId, commentId);
 
         verify(postContentPort, never()).incrementActiveCommentCount(any(UUID.class), anyInt());
+        verify(postContentPort, never()).adjustActiveCommentCount(any(UUID.class), anyInt());
         verify(eventPublisher, never()).publishCommentDeleted(any());
+        verify(eventPublisher, never()).publishCommentsDeleted(any());
     }
 
     @Test
@@ -741,6 +741,14 @@ class CommentApplicationServiceTest {
 
         verify(deletionOperations, never()).deleteReplyBatch(
                 any(), any(), any(), anyString(), any(), anyInt());
+    }
+
+    @SuppressWarnings("unchecked")
+    private List<CommentPayload> capturePublishedCommentDeletes() {
+        ArgumentCaptor<List<CommentPayload>> captor = ArgumentCaptor.forClass(List.class);
+        verify(eventPublisher).publishCommentsDeleted(captor.capture());
+        verify(eventPublisher, never()).publishCommentDeleted(any());
+        return captor.getValue();
     }
 
     private static DiscussPost post(UUID postId, UUID authorId) {

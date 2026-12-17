@@ -75,14 +75,14 @@ public class PrivateMessageDomainService {
         UUID userA = draft.fromUserId().compareTo(draft.toUserId()) <= 0 ? draft.fromUserId() : draft.toUserId();
         UUID userB = userA.equals(draft.fromUserId()) ? draft.toUserId() : draft.fromUserId();
         conversationRepository.ensureExists(draft.conversationId(), userA, userB);
-        conversationRepository.selectLastSeqForUpdate(draft.conversationId());
+        long currentSeq = conversationRepository.selectLastSeqForUpdate(draft.conversationId());
 
         var existing = findExisting(draft);
         if (existing.isPresent()) {
             return new PersistResult(existing.get(), false);
         }
 
-        long seq = seqAllocator.nextConversationSeq(draft.conversationId());
+        long seq = seqAllocator.nextConversationSeq(draft.conversationId(), currentSeq);
         UUID messageId = idGenerator.next();
         Instant now = Instant.now();
 

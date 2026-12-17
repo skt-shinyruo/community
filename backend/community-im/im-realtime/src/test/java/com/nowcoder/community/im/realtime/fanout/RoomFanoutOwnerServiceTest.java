@@ -13,6 +13,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.UUID;
+import java.util.concurrent.CompletableFuture;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatCode;
@@ -133,8 +134,9 @@ class RoomFanoutOwnerServiceTest {
         private final List<RoomFanoutCommand> commands = new ArrayList<>();
 
         @Override
-        public void dispatch(RoomFanoutCommand command) {
+        public CompletableFuture<Void> dispatch(RoomFanoutCommand command) {
             commands.add(command);
+            return CompletableFuture.completedFuture(null);
         }
     }
 
@@ -148,12 +150,13 @@ class RoomFanoutOwnerServiceTest {
         }
 
         @Override
-        public void dispatch(RoomFanoutCommand command) {
+        public CompletableFuture<Void> dispatch(RoomFanoutCommand command) {
             attemptedWorkerIds.add(command.targetWorkerId());
             if (failingWorkerId.equals(command.targetWorkerId())) {
-                throw new IllegalStateException("planned dispatch failure");
+                return CompletableFuture.failedFuture(new IllegalStateException("planned dispatch failure"));
             }
             acceptedCommands.add(command);
+            return CompletableFuture.completedFuture(null);
         }
     }
 

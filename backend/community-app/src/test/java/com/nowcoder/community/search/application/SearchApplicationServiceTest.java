@@ -2,6 +2,7 @@ package com.nowcoder.community.search.application;
 
 import com.nowcoder.community.search.application.SearchApplicationService.DeleteIndexedPostCommand;
 import com.nowcoder.community.search.application.SearchApplicationService.SearchPostsCommand;
+import com.nowcoder.community.search.application.SearchApplicationService.UpdateIndexedPostScoreCommand;
 import com.nowcoder.community.search.application.command.SyncPostProjectionCommand;
 import com.nowcoder.community.search.domain.model.PostSearchDocument;
 import com.nowcoder.community.search.domain.model.PostSearchHit;
@@ -194,6 +195,45 @@ class SearchApplicationServiceTest {
         assertThatThrownBy(() -> service.syncPostProjection(null))
                 .isInstanceOf(NullPointerException.class)
                 .hasMessage("command must not be null");
+    }
+
+    @Test
+    void updatePostScoreShouldDelegateScoreOnlyUpdateToRepository() {
+        PostSearchRepository repository = mock(PostSearchRepository.class);
+        SearchApplicationService service = defaultService(repository);
+        UUID postId = uuid(11);
+
+        service.updatePostScore(new UpdateIndexedPostScoreCommand(postId, 7L, 3L, 17.5));
+
+        verify(repository).updateScore(postId, 7L, 3L, 17.5);
+        verifyNoMoreInteractions(repository);
+    }
+
+    @Test
+    void updatePostScoreShouldIgnoreNullPostId() {
+        PostSearchRepository repository = mock(PostSearchRepository.class);
+        SearchApplicationService service = defaultService(repository);
+
+        service.updatePostScore(new UpdateIndexedPostScoreCommand(null, 7L, 3L, 17.5));
+
+        verifyNoMoreInteractions(repository);
+    }
+
+    @Test
+    void updatePostScoreShouldRejectNullCommandAndInvalidVersions() {
+        PostSearchRepository repository = mock(PostSearchRepository.class);
+        SearchApplicationService service = defaultService(repository);
+
+        assertThatThrownBy(() -> service.updatePostScore(null))
+                .isInstanceOf(NullPointerException.class)
+                .hasMessage("command must not be null");
+        assertThatThrownBy(() -> new UpdateIndexedPostScoreCommand(uuid(11), 0L, 3L, 17.5))
+                .isInstanceOf(IllegalArgumentException.class)
+                .hasMessageContaining("aggregateVersion");
+        assertThatThrownBy(() -> new UpdateIndexedPostScoreCommand(uuid(11), 7L, 0L, 17.5))
+                .isInstanceOf(IllegalArgumentException.class)
+                .hasMessageContaining("scoreVersion");
+        verifyNoMoreInteractions(repository);
     }
 
     @Test

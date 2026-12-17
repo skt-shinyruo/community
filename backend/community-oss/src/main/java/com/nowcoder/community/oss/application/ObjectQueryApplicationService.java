@@ -4,6 +4,9 @@ import com.nowcoder.community.common.exception.BusinessException;
 import com.nowcoder.community.common.exception.CommonErrorCode;
 import com.nowcoder.community.oss.application.result.ObjectDownloadResult;
 import com.nowcoder.community.oss.application.result.ObjectMetadataResult;
+import com.nowcoder.community.oss.application.result.PublicFileMetadata;
+import com.nowcoder.community.oss.application.result.PublicFileResolution;
+import com.nowcoder.community.oss.domain.model.OssAccessGrant;
 import com.nowcoder.community.oss.domain.model.OssObject;
 import com.nowcoder.community.oss.domain.model.OssObjectStatus;
 import com.nowcoder.community.oss.domain.model.OssObjectVersion;
@@ -23,6 +26,7 @@ import org.springframework.util.StringUtils;
 
 import java.time.Clock;
 import java.time.Instant;
+import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
 
@@ -71,11 +75,14 @@ public class ObjectQueryApplicationService {
     public ObjectMetadataResult getMetadata(UUID objectId, String actorId) {
         OssObject object = objectRepository.findById(objectId).orElseThrow(this::objectNotFound);
         UUID versionId = object.currentVersionId();
+        List<OssAccessGrant> grants = accessPolicy.isOwner(object, actorId)
+                ? List.of()
+                : grantRepository.findReadGrants(object.objectId(), versionId, actorId);
         if (!accessPolicy.canRead(
                 object,
                 versionId,
                 actorId,
-                grantRepository.findReadGrants(object.objectId(), versionId, actorId),
+                grants,
                 clock.instant()
         )) {
             throw objectNotFound();
@@ -104,25 +111,81 @@ public class ObjectQueryApplicationService {
         return toMetadataResult(object, version);
     }
 
-    public ObjectDownloadResult resolvePublicFile(String filePath) {
+    public PublicFileResolution resolvePublicFileResolution(String filePath) {
         ResolvedVersion resolved = resolveVersion(filePath);
         if (resolved == null) {
             return null;
         }
-        StoredObject stored = objectStore.get(resolved.version().storageBucket(), resolved.version().storageKey());
-        Optional<ObjectStoreObject> head = objectStore.head(resolved.version().storageBucket(), resolved.version().storageKey());
-        String etag = head.map(ObjectStoreObject::etag).orElse("");
-        String cacheControl = StringUtils.hasText(resolved.version().cacheControl())
-                ? resolved.version().cacheControl()
-                : "public, max-age=31536000, immutable";
+        OssObjectVersion version = resolved.version();
+        return new PublicFileResolution(
+                new PublicFileMetadata(
+                        version.contentType(),
+                        version.contentLength(),
+                        version.etag(),
+                        cacheControl(version),
+                        version.fileName()
+                ),
+                version.storageBucket(),
+                version.storageKey()
+        );
+    }
+
+    public PublicFileMetadata resolvePublicFileMetadata(String filePath) {
+        PublicFileResolution resolution = resolvePublicFileResolution(filePath);
+        return resolution == null ? null : resolution.metadata();
+    }
+
+    public ObjectDownloadResult resolvePublicFile(String filePath) {
+        PublicFileResolution resolution = resolvePublicFileResolution(filePath);
+        return resolution == null ? null : openPublicFile(resolution);
+    }
+
+    public ObjectDownloadResult openPublicFile(PublicFileResolution resolution) {
+        if (resolution == null) {
+            return null;
+        }
+        StoredObject stored = objectStore.get(resolution.storageBucket(), resolution.storageKey());
+        return downloadResult(resolution.metadata(), stored, stored.contentLength());
+    }
+
+    public ObjectDownloadResult openPublicFile(PublicFileResolution resolution, long offset, long length) {
+        if (resolution == null) {
+            return null;
+        }
+        if (offset < 0 || length <= 0) {
+            throw new IllegalArgumentException("invalid byte range");
+        }
+        StoredObject stored = objectStore.getRange(
+                resolution.storageBucket(),
+                resolution.storageKey(),
+                offset,
+                length
+        );
+        return downloadResult(resolution.metadata(), stored, length);
+    }
+
+    private static ObjectDownloadResult downloadResult(
+            PublicFileMetadata metadata,
+            StoredObject stored,
+            long contentLength
+    ) {
+        String contentType = StringUtils.hasText(stored.contentType())
+                ? stored.contentType()
+                : metadata.contentType();
         return new ObjectDownloadResult(
                 stored.content(),
-                stored.contentType(),
-                stored.contentLength(),
-                etag,
-                cacheControl,
-                resolved.version().fileName()
+                contentType,
+                contentLength,
+                metadata.etag(),
+                metadata.cacheControl(),
+                metadata.fileName()
         );
+    }
+
+    private static String cacheControl(OssObjectVersion version) {
+        return StringUtils.hasText(version.cacheControl())
+                ? version.cacheControl()
+                : "public, max-age=31536000, immutable";
     }
 
     private ResolvedVersion resolveVersion(String filePath) {

@@ -18,4 +18,9 @@ public interface WalletEntryMapper {
     List<WalletEntry> selectByTxnId(@Param("txnId") UUID txnId);
 
     List<WalletLedgerItemDataObject> selectRecentItemsByAccountId(@Param("accountId") UUID accountId, @Param("limit") int limit);
+
+    List<WalletLedgerItemDataObject> selectCounterpartUserIdsByTxnIds(
+            @Param("accountId") UUID accountId,
+            @Param("txnIds") List<UUID> txnIds
+    );
 }

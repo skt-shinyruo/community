@@ -32,7 +32,7 @@ export function useDriveEntryWorkflow({ workspace, session, runAction, reloadPag
   const renameError = ref('')
   const quota = computed(() => normalizeDriveQuota(space.value))
 
-  async function refresh() {
+  async function refresh({ includeSpace = true } = {}) {
     const token = requestTracker.begin()
     const scope = session.capture()
     const requestedMode = workspace.mode.value
@@ -43,21 +43,20 @@ export function useDriveEntryWorkflow({ workspace, session, runAction, reloadPag
       : requestedKeyword
         ? () => searchDriveEntries({ keyword: requestedKeyword })
         : () => listDriveEntries({ parentId: requestedFolderId })
-    const outcome = await settleNamedRequests({
-      space: () => getDriveSpace(),
-      entries: entryRequest
-    })
+    const outcome = await settleNamedRequests(includeSpace
+      ? { space: () => getDriveSpace(), entries: entryRequest }
+      : { entries: entryRequest })
     if (!requestTracker.isCurrent(token) || !session.isCurrent(scope)) return { stale: true }
 
-    if (outcome.results.space.ok) space.value = outcome.results.space.value?.data || {}
-    if (outcome.results.entries.ok) {
+    if (includeSpace && outcome.results.space?.ok) space.value = outcome.results.space.value?.data || {}
+    if (outcome.results.entries?.ok) {
       const response = outcome.results.entries.value
       const list = Array.isArray(response?.data) ? response.data.map(normalizeDriveEntry) : []
       workspace.commitEntries(requestedMode === 'trash' ? workspace.trashEntries : workspace.entries, list)
     }
     return {
       stale: false,
-      successCount: ['space', 'entries'].filter((key) => outcome.results[key]?.ok).length,
+      successCount: (includeSpace ? ['space', 'entries'] : ['entries']).filter((key) => outcome.results[key]?.ok).length,
       failures: outcome.failedKeys.map((key) => outcome.results[key]?.error)
     }
   }

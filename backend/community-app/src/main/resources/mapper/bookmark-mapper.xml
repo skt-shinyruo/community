@@ -53,6 +53,16 @@
         where post_id = #{postId, jdbcType=BINARY}
     </select>
 
+    <select id="countByPostIds" resultType="com.nowcoder.community.content.infrastructure.persistence.dataobject.PostBookmarkCountDataObject">
+        select post_id as post_id, count(*) as bookmark_count
+        from post_bookmark
+        where post_id in
+        <foreach collection="postIds" item="postId" open="(" separator="," close=")">
+            #{postId, jdbcType=BINARY}
+        </foreach>
+        group by post_id
+    </select>
+
     <select id="selectBookmarkedPosts" resultType="com.nowcoder.community.content.domain.model.DiscussPost">
         select
             p.id as id,

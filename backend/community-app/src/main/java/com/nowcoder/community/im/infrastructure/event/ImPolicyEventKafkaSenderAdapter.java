@@ -8,6 +8,8 @@ import org.springframework.beans.factory.annotation.Value;
 import org.springframework.kafka.core.KafkaTemplate;
 import org.springframework.stereotype.Component;
 
+import java.util.concurrent.CompletableFuture;
+
 @Component
 public class ImPolicyEventKafkaSenderAdapter implements ImPolicyIntegrationEventDispatcher {
 
@@ -33,5 +35,33 @@ public class ImPolicyEventKafkaSenderAdapter implements ImPolicyIntegrationEvent
     @Override
     public void dispatchUserBlockRelationChanged(String eventKey, UserBlockRelationChanged event) {
         TraceKafkaSender.sendSync(kafkaTemplate, userBlockRelationChangedTopic, eventKey, event, "im policy kafka publish failed");
+    }
+
+    @Override
+    public CompletableFuture<Void> dispatchUserMessagingPolicyChangedAsync(
+            String eventKey,
+            UserMessagingPolicyChanged event
+    ) {
+        return TraceKafkaSender.sendAsync(
+                kafkaTemplate,
+                userMessagingPolicyChangedTopic,
+                eventKey,
+                event,
+                "im policy kafka publish failed"
+        );
+    }
+
+    @Override
+    public CompletableFuture<Void> dispatchUserBlockRelationChangedAsync(
+            String eventKey,
+            UserBlockRelationChanged event
+    ) {
+        return TraceKafkaSender.sendAsync(
+                kafkaTemplate,
+                userBlockRelationChangedTopic,
+                eventKey,
+                event,
+                "im policy kafka publish failed"
+        );
     }
 }

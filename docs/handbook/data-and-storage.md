@@ -69,10 +69,11 @@ MySQL entrypoint 按完整文件名顺序先执行 `001_create_databases.sh`，�
 | `post_counter_snapshot` | 帖子计数快照，承载 comment / like / view / score 聚合读模型 |
 | `post_bookmark_counter_reconciliation` | 收藏事实与计数快照的持久对账 token；revision/pending CAS 防止旧 worker 清除并发新任务 |
 | `post_score_snapshot` | 帖子热度分数快照，支撑 durable hot feed ranking |
-| `notice_record` | 站内通知读模型、topic、未读状态和内容快照 |
+| `notice_record` | 站内通知读模型、topic、未读状态和内容快照;按用户与主题统计由 `idx_notice_record_recipient_topic_status` 支撑 |
 | `notice_like_projection_state` | like/unlike 通知的 relation instance、source version 和 tombstone 状态 |
 | `report` / `moderation_action` | 举报与治理动作 |
 | `social_like` / `social_follow` | 点赞与关注关系；内容点赞在 `social_like.post_id` 保存根帖引用，支持删帖 fence 与有界清理 |
+| `social_like_target_state` | 内容点赞目标 fence 与 `like_count` 物化计数；关系变更同事务递增/递减，计数读取不再扫描 `social_like` |
 | `social_like_relation_version` | 每个稳定点赞关系的持久化事件序列；高位起始值隔离 legacy 时间戳版本 |
 | `social_user_pair_lock` | 规范化用户对互斥行，串行化 follow/block 写入 |
 | `http_idempotency` | HTTP 写接口幂等状态 |
@@ -92,7 +93,7 @@ MySQL entrypoint 按完整文件名顺序先执行 `001_create_databases.sh`，�
 | `post_media_asset` | 帖子媒体资源 draft/uploaded/bound 状态和 OSS object/version/reference 投影 |
 | `post_content_block` | 帖子正文 block，承载 paragraph/code/media block 顺序 |
 | `market_listing` | 市场商品 listing；状态迁移使用行锁和 expected-status CAS |
-| `market_inventory_unit` | 市场预加载库存单元 |
+| `market_inventory_unit` | 市场预加载库存单元；按 `reserved_order_id` 查单、交付和释放由 `idx_market_inventory_reserved_order` 支撑 |
 | `market_order` | 市场订单，保存价格、标题、地址等下单快照，并持久化资金恢复下一次尝试时间 |
 | `market_wallet_action` | market 到 wallet 的 durable saga command，承载 escrow / release / refund 状态 |
 | `market_dispute` | 市场订单争议 |

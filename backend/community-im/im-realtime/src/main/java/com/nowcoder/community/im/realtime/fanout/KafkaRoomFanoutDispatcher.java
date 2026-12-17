@@ -8,9 +8,9 @@ import org.springframework.kafka.core.KafkaTemplate;
 import org.springframework.stereotype.Component;
 import org.springframework.util.StringUtils;
 
-import java.util.concurrent.ExecutionException;
+import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.CompletionException;
 import java.util.concurrent.TimeUnit;
-import java.util.concurrent.TimeoutException;
 
 @Component
 public class KafkaRoomFanoutDispatcher implements RoomFanoutDispatcher {
@@ -33,9 +33,9 @@ public class KafkaRoomFanoutDispatcher implements RoomFanoutDispatcher {
     }
 
     @Override
-    public void dispatch(RoomFanoutCommand command) {
+    public CompletableFuture<Void> dispatch(RoomFanoutCommand command) {
         if (command == null || !StringUtils.hasText(command.targetWorkerId())) {
-            return;
+            return CompletableFuture.completedFuture(null);
         }
         int partition = targetPartition(command.targetWorkerId());
         ProducerRecord<String, Object> record = new ProducerRecord<>(
@@ -45,15 +45,27 @@ public class KafkaRoomFanoutDispatcher implements RoomFanoutDispatcher {
                 command
         );
         TraceKafkaHeaders.inject(record.headers());
-        try {
-            kafkaTemplate.send(record)
-                    .get(properties.normalizedPublishTimeout().toMillis(), TimeUnit.MILLISECONDS);
-        } catch (InterruptedException ex) {
-            Thread.currentThread().interrupt();
-            throw new IllegalStateException("Interrupted while publishing room fanout command", ex);
-        } catch (ExecutionException | TimeoutException ex) {
-            throw new IllegalStateException("Failed to publish room fanout command", ex);
+        return kafkaTemplate.send(record)
+                .thenApply(ignored -> (Void) null)
+                .orTimeout(properties.normalizedPublishTimeout().toMillis(), TimeUnit.MILLISECONDS)
+                .<Void>handle((ignored, failure) -> {
+                    if (failure == null) {
+                        return null;
+                    }
+                    Throwable cause = unwrap(failure);
+                    if (cause instanceof InterruptedException) {
+                        Thread.currentThread().interrupt();
+                    }
+                    throw new IllegalStateException("Failed to publish room fanout command", cause);
+                });
+    }
+
+    private static Throwable unwrap(Throwable failure) {
+        Throwable current = failure;
+        while (current instanceof CompletionException && current.getCause() != null) {
+            current = current.getCause();
         }
+        return current;
     }
 
     private int targetPartition(String targetWorkerId) {

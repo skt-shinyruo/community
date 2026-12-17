@@ -54,10 +54,7 @@ public class RoomMessageDomainService {
             throw new IllegalArgumentException("content too long (max=" + maxContentChars + ")");
         }
 
-        if (!roomRepository.exists(roomId)) {
-            throw new IllegalArgumentException("room not found: " + roomId);
-        }
-        roomRepository.selectLastSeqForUpdate(roomId);
+        long currentSeq = roomRepository.selectLastSeqForUpdate(roomId);
 
         var existing = roomMessageRepository.findByIdempotency(roomId, fromUserId, clientMsgId);
         if (existing.isPresent()) {
@@ -70,7 +67,7 @@ public class RoomMessageDomainService {
             throw new SecurityException("not a room member");
         }
 
-        long seq = seqAllocator.nextRoomSeq(roomId);
+        long seq = seqAllocator.nextRoomSeq(roomId, currentSeq);
         UUID messageId = idGenerator.next();
         Instant now = Instant.now();
 

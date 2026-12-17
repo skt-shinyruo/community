@@ -89,6 +89,47 @@ describe('stores/postMetaCache', () => {
     await expect(store.ensureLikeCounts(1, [entityId])).rejects.toThrow(`点赞数缺少实体 ${entityId}`)
   })
 
+  it('should reuse in-flight metadata requests across concurrent callers', async () => {
+    const userId = '11111111-1111-7111-8111-111111111111'
+    const viewerId = '22222222-2222-7222-8222-222222222222'
+    const entityId = 'aaaaaaaa-aaaa-7aaa-8aaa-aaaaaaaaaaaa'
+    /** @type {{ users?: (value: unknown) => void, counts?: (value: unknown) => void, statuses?: (value: unknown) => void }} */
+    const pending = {}
+    batchUserSummary.mockImplementationOnce(() => new Promise((resolve) => { pending.users = resolve }))
+    getLikeCounts.mockImplementationOnce(() => new Promise((resolve) => { pending.counts = resolve }))
+    getLikeStatuses.mockImplementationOnce(() => new Promise((resolve) => { pending.statuses = resolve }))
+    useAuthStore().installSession({
+      accessToken: 'token',
+      me: { userId: viewerId }
+    })
+
+    const store = usePostMetaCacheStore()
+    const userWaitA = store.ensureUserSummaries([userId])
+    const userWaitB = store.ensureUserSummaries([userId])
+    const countWaitA = store.ensureLikeCounts(1, [entityId])
+    const countWaitB = store.ensureLikeCounts(1, [entityId])
+    const statusWaitA = store.ensureLikeStatuses(1, [entityId])
+    const statusWaitB = store.ensureLikeStatuses(1, [entityId])
+
+    expect(batchUserSummary).toHaveBeenCalledTimes(1)
+    expect(getLikeCounts).toHaveBeenCalledTimes(1)
+    expect(getLikeStatuses).toHaveBeenCalledTimes(1)
+
+    pending.users?.({ data: [{ id: userId, username: 'alice' }], traceId: 'trace-users' })
+    pending.counts?.({ data: { [entityId]: 7 }, traceId: 'trace-counts' })
+    pending.statuses?.({ data: { [entityId]: true }, traceId: 'trace-statuses' })
+
+    const [usersA, usersB] = await Promise.all([userWaitA, userWaitB])
+    const [countsA, countsB] = await Promise.all([countWaitA, countWaitB])
+    const [statusesA, statusesB] = await Promise.all([statusWaitA, statusWaitB])
+    expect(usersA).toEqual({ [userId]: { id: userId, username: 'alice' } })
+    expect(usersB).toEqual(usersA)
+    expect(countsA).toEqual({ [entityId]: 7 })
+    expect(countsB).toEqual(countsA)
+    expect(statusesA).toEqual({ [entityId]: true })
+    expect(statusesB).toEqual(statusesA)
+  })
+
   it('should reject like status responses that omit requested entity ids', async () => {
     const entityId = 'bbbbbbbb-bbbb-7bbb-8bbb-bbbbbbbbbbbb'
     getLikeStatuses.mockResolvedValue({

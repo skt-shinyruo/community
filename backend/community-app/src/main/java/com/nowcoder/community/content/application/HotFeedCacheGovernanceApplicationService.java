@@ -15,6 +15,7 @@ import org.springframework.stereotype.Service;
 
 import java.time.Clock;
 import java.time.Instant;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Objects;
 import java.util.UUID;
@@ -73,32 +74,27 @@ public class HotFeedCacheGovernanceApplicationService
         List<DiscussPost> posts = SCOPE_BOARD.equals(c.scope())
                 ? postContentRepository.listPosts(0, c.limit(), PostContentRepository.ORDER_HOT, c.boardId(), null)
                 : postContentRepository.listPosts(0, c.limit(), PostContentRepository.ORDER_HOT);
+        List<DiscussPost> loadedPosts = posts == null ? List.of() : posts;
         String rankVersion = policyProperties.getHotRankVersion();
         postFeedCache.writeRankVersion(rankVersion);
-        int warmed = 0;
-        for (DiscussPost post : posts) {
+        List<PostFeedCache.HotProjectionUpdate> updates = new ArrayList<>(loadedPosts.size());
+        for (DiscussPost post : loadedPosts) {
             if (post == null || post.getId() == null) {
                 continue;
             }
-            if (SCOPE_BOARD.equals(c.scope())) {
-                postFeedCache.upsertBoardHot(
-                        c.boardId(),
-                        projectionEntry(post, post.getScore()),
-                        rankVersion,
-                        post.getAggregateVersion(),
-                        post.getScoreVersion()
-                );
-            } else {
-                postFeedCache.upsertGlobalHot(
-                        projectionEntry(post, post.getScore()),
-                        rankVersion,
-                        post.getAggregateVersion(),
-                        post.getScoreVersion()
-                );
-            }
-            warmed++;
+            updates.add(new PostFeedCache.HotProjectionUpdate(
+                    projectionEntry(post, post.getScore()),
+                    post.getAggregateVersion(),
+                    post.getScoreVersion()
+            ));
         }
-        postFeedSummaryLoader.prewarmCurrentPosts(posts);
+        if (SCOPE_BOARD.equals(c.scope())) {
+            postFeedCache.upsertBoardHotBatch(c.boardId(), updates, rankVersion);
+        } else {
+            postFeedCache.upsertGlobalHotBatch(updates, rankVersion);
+        }
+        int warmed = updates.size();
+        postFeedSummaryLoader.prewarmCurrentPosts(loadedPosts);
         Instant prewarmAt = clock.instant();
         postFeedCache.writeLastPrewarmAt(c.scope(), c.boardId(), prewarmAt);
         HotFeedDegradationSignal signal = safeSignal();
@@ -106,7 +102,7 @@ public class HotFeedCacheGovernanceApplicationService
                 c.scope(),
                 c.boardId(),
                 c.limit(),
-                posts.size(),
+                loadedPosts.size(),
                 warmed,
                 rankVersion,
                 signal.degraded(),

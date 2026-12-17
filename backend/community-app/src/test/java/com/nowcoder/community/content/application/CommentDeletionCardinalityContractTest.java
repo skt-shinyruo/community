@@ -71,6 +71,8 @@ class CommentDeletionCardinalityContractTest {
         postCacheAfterCommit = mock(PostCacheAfterCommit.class);
         eventPublisher = mock(ContentEventPublisher.class);
         when(postRepository.incrementActiveCommentCount(any(UUID.class), anyInt())).thenReturn(2L);
+        when(postRepository.adjustActiveCommentCount(any(UUID.class), anyInt()))
+                .thenReturn(new PostContentRepository.ActiveCommentCountUpdate(2L, POST_BOARD_ID));
         ContentReadModelsAfterCommit cacheAfterCommit =
                 new ContentReadModelsAfterCommit(counterCache, pageCache, postCacheAfterCommit, new TransactionCompletion());
         service = new CommentApplicationService(
@@ -98,20 +100,15 @@ class CommentDeletionCardinalityContractTest {
         when(repository.findSnapshot(ROOT_ID)).thenReturn(java.util.Optional.of(root));
         when(repository.apply(any(CommentDeletion.class)))
                 .thenReturn(CommentDeletionResult.applied(List.of(root, firstReply, secondReply)));
-        DiscussPost post = new DiscussPost();
-        post.setId(POST_ID);
-        post.setCategoryId(POST_BOARD_ID);
-        when(postRepository.getByIdAllowDeleted(POST_ID)).thenReturn(post);
 
         service.deleteByAuthor(AUTHOR_ID, POST_ID, ROOT_ID);
 
-        ArgumentCaptor<CommentPayload> events = ArgumentCaptor.forClass(CommentPayload.class);
-        verify(eventPublisher, times(3)).publishCommentDeleted(events.capture());
-        assertThat(events.getAllValues()).extracting(CommentPayload::commentId)
+        List<CommentPayload> events = capturePublishedCommentDeletes();
+        assertThat(events).extracting(CommentPayload::commentId)
                 .containsExactly(ROOT_ID, FIRST_REPLY_ID, SECOND_REPLY_ID);
-        assertThat(events.getAllValues()).extracting(CommentPayload::entityType)
+        assertThat(events).extracting(CommentPayload::entityType)
                 .containsExactly(POST, COMMENT, COMMENT);
-        verify(postRepository).incrementActiveCommentCount(POST_ID, -3);
+        verify(postRepository).adjustActiveCommentCount(POST_ID, -3);
         verify(counterCache).markDirty(POST_ID);
         verify(postCacheAfterCommit).evictSummaryAndFeed(POST_ID, POST_BOARD_ID, 2L);
     }
@@ -127,6 +124,7 @@ class CommentDeletionCardinalityContractTest {
 
         verifyNoInteractions(eventPublisher);
         verify(postRepository, never()).incrementActiveCommentCount(any(UUID.class), anyInt());
+        verify(postRepository, never()).adjustActiveCommentCount(any(UUID.class), anyInt());
         verify(counterCache, never()).markDirty(any(UUID.class));
         verify(pageCache, never()).evictPost(any(UUID.class));
     }
@@ -141,6 +139,7 @@ class CommentDeletionCardinalityContractTest {
 
         verifyNoInteractions(eventPublisher);
         verify(postRepository, never()).incrementActiveCommentCount(any(UUID.class), anyInt());
+        verify(postRepository, never()).adjustActiveCommentCount(any(UUID.class), anyInt());
         verify(counterCache, never()).markDirty(any(UUID.class));
     }
 
@@ -154,11 +153,20 @@ class CommentDeletionCardinalityContractTest {
 
         service.deleteByModeration(moderatorId, FIRST_REPLY_ID, "hide: spam");
 
-        ArgumentCaptor<CommentPayload> event = ArgumentCaptor.forClass(CommentPayload.class);
-        verify(eventPublisher).publishCommentDeleted(event.capture());
-        assertThat(event.getValue().commentId()).isEqualTo(FIRST_REPLY_ID);
-        assertThat(event.getValue().userId()).isEqualTo(AUTHOR_ID);
-        assertThat(event.getValue().entityType()).isEqualTo(COMMENT);
+        List<CommentPayload> events = capturePublishedCommentDeletes();
+        assertThat(events).hasSize(1);
+        CommentPayload event = events.get(0);
+        assertThat(event.commentId()).isEqualTo(FIRST_REPLY_ID);
+        assertThat(event.userId()).isEqualTo(AUTHOR_ID);
+        assertThat(event.entityType()).isEqualTo(COMMENT);
+    }
+
+    @SuppressWarnings("unchecked")
+    private List<CommentPayload> capturePublishedCommentDeletes() {
+        ArgumentCaptor<List<CommentPayload>> captor = ArgumentCaptor.forClass(List.class);
+        verify(eventPublisher).publishCommentsDeleted(captor.capture());
+        verify(eventPublisher, never()).publishCommentDeleted(any());
+        return captor.getValue();
     }
 
     private CommentSnapshot root(UUID id, UUID authorId) {

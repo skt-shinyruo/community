@@ -242,7 +242,17 @@ export function useUserProfilePage({ userId: userIdSource }) {
       if (following) await followUser(3, action.targetId)
       else await unfollowUser(3, action.targetId)
       if (!actionIsCurrent(action)) return
-      await reload()
+      const previousStatus = followStatusState.value === 'ready' ? followStatus.value : null
+      followStatus.value = following
+      followStatusState.value = 'ready'
+      if (
+        previousStatus !== null
+        && previousStatus !== following
+        && profile.value
+        && typeof profile.value.followerCount === 'number'
+      ) {
+        profile.value.followerCount = Math.max(0, profile.value.followerCount + (following ? 1 : -1))
+      }
     } catch (cause) {
       if (actionIsCurrent(action)) error.value = cause?.message || '关注操作失败'
     } finally {

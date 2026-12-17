@@ -94,6 +94,35 @@ class ElasticsearchPostSearchRepositoryIntegrationTest {
         }
     }
 
+    @Test
+    void scoreUpdateOnlyChangesScoreAndIgnoresStaleAggregateOrScoreVersions() throws IOException {
+        try (SearchStack stack = SearchStack.open()) {
+            UUID postId = uuid(222);
+            stack.save(post(postId, "score-title-token", "score-body-token", 0));
+
+            stack.updateScore(postId, 1L, 2L, 42.5);
+
+            PostSearchHit updated = stack.search("score-title-token").get(0);
+            assertThat(updated.postId()).isEqualTo(postId);
+            assertThat(updated.title()).isEqualTo("score-title-token");
+            assertThat(updated.score()).isEqualTo(42.5);
+
+            stack.updateScore(postId, 1L, 1L, 100.0);
+            stack.updateScore(postId, 2L, 3L, 200.0);
+
+            assertThat(stack.search("score-title-token").get(0).score()).isEqualTo(42.5);
+        }
+    }
+
+    @Test
+    void scoreUpdateForMissingDocumentDoesNotCreatePartialDocument() throws IOException {
+        try (SearchStack stack = SearchStack.open()) {
+            stack.updateScore(uuid(223), 1L, 1L, 9.5);
+
+            assertThat(stack.search("")).isEmpty();
+        }
+    }
+
     private static PostSearchDocument post(UUID postId, String title, String content, int status) {
         return post(postId, uuid(3), List.of("java"), title, content, status);
     }
@@ -169,6 +198,11 @@ class ElasticsearchPostSearchRepositoryIntegrationTest {
 
         private void save(PostSearchDocument document) {
             repository.save(document);
+            operations.indexOps(IndexCoordinates.of(EsPostDocument.INDEX_ALIAS)).refresh();
+        }
+
+        private void updateScore(UUID postId, long aggregateVersion, long scoreVersion, double score) {
+            repository.updateScore(postId, aggregateVersion, scoreVersion, score);
             operations.indexOps(IndexCoordinates.of(EsPostDocument.INDEX_ALIAS)).refresh();
         }
 

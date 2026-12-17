@@ -201,6 +201,7 @@ class ObjectAccessApplicationServiceTest {
                 "7"
         ));
 
+        assertThat(grantRepository.readPrincipals).isEmpty();
         assertThat(signed.url()).isEqualTo("http://garage.local/community-oss/objects/1/2/avatar.png");
         assertThat(signed.method()).isEqualTo("GET");
         assertThat(signed.cacheControl()).isEqualTo("private, max-age=86400");

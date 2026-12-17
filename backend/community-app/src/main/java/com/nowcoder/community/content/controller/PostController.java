@@ -1,8 +1,6 @@
 package com.nowcoder.community.content.controller;
 
 import com.nowcoder.community.content.application.CommentApplicationService.CreateCommentCommand;
-import com.nowcoder.community.content.application.PostCounterApplicationService;
-import com.nowcoder.community.content.application.PostCounterApplicationService.RecordPostViewCommand;
 import com.nowcoder.community.content.application.PostPublishingApplicationService;
 import com.nowcoder.community.content.application.PostPublishingApplicationService.CreatePostCommand;
 import com.nowcoder.community.content.application.PostPublishingApplicationService.PostContentBlockCommand;
@@ -51,7 +49,6 @@ public class PostController {
     private final PostPublishingApplicationService postPublishingApplicationService;
     private final PostModerationApplicationService postModerationApplicationService;
     private final CommentApplicationService commentApplicationService;
-    private final PostCounterApplicationService postCounterApplicationService;
     private final Clock clock;
 
     public PostController(
@@ -60,7 +57,6 @@ public class PostController {
             PostPublishingApplicationService postPublishingApplicationService,
             PostModerationApplicationService postModerationApplicationService,
             CommentApplicationService commentApplicationService,
-            PostCounterApplicationService postCounterApplicationService,
             Clock clock
     ) {
         this.postReadApplicationService = postReadApplicationService;
@@ -68,7 +64,6 @@ public class PostController {
         this.postPublishingApplicationService = postPublishingApplicationService;
         this.postModerationApplicationService = postModerationApplicationService;
         this.commentApplicationService = commentApplicationService;
-        this.postCounterApplicationService = postCounterApplicationService;
         this.clock = Objects.requireNonNull(clock, "clock");
     }
 
@@ -106,12 +101,12 @@ public class PostController {
             @PathVariable UUID postId
     ) {
         UUID currentUserId = CurrentUser.tryUserUuid(authentication);
-        PostDetailResult detail = postReadApplicationService.getPostDetail(currentUserId, postId);
-        postCounterApplicationService.recordView(new RecordPostViewCommand(
+        PostDetailResult detail = postReadApplicationService.viewPostDetail(
+                currentUserId,
                 postId,
                 viewerFingerprint(authentication, request),
                 clock.instant()
-        ));
+        );
         return Result.ok(detail);
     }
 

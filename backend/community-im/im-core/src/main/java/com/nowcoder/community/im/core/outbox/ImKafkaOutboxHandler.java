@@ -8,6 +8,8 @@ import com.nowcoder.community.common.outbox.OutboxHandler;
 import org.springframework.kafka.core.KafkaTemplate;
 import org.springframework.util.StringUtils;
 
+import java.util.concurrent.CompletableFuture;
+
 public class ImKafkaOutboxHandler<T> implements OutboxHandler {
 
     private final String topic;
@@ -37,12 +39,30 @@ public class ImKafkaOutboxHandler<T> implements OutboxHandler {
         if (event == null || !StringUtils.hasText(event.payload())) {
             return;
         }
-        T payload;
+        T payload = decodePayload(event);
+        TraceKafkaSender.sendSync(kafkaTemplate, topic, event.eventKey(), payload, "IM outbox kafka publish failed");
+    }
+
+    @Override
+    public CompletableFuture<Void> handleAsync(OutboxEvent event) {
+        if (event == null || !StringUtils.hasText(event.payload())) {
+            return CompletableFuture.completedFuture(null);
+        }
+        T payload = decodePayload(event);
+        return TraceKafkaSender.sendAsync(
+                kafkaTemplate,
+                topic,
+                event.eventKey(),
+                payload,
+                "IM outbox kafka publish failed"
+        );
+    }
+
+    private T decodePayload(OutboxEvent event) {
         try {
-            payload = jsonCodec.fromJson(event.payload(), payloadType);
+            return jsonCodec.fromJson(event.payload(), payloadType);
         } catch (JsonCodecException e) {
             throw new IllegalStateException("IM outbox payload deserialization failed: " + topic, e);
         }
-        TraceKafkaSender.sendSync(kafkaTemplate, topic, event.eventKey(), payload, "IM outbox kafka publish failed");
     }
 }

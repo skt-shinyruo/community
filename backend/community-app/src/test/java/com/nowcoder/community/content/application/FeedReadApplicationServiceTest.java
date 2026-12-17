@@ -706,8 +706,10 @@ class FeedReadApplicationServiceTest {
 
         assertThat(result.items()).extracting(PostSummaryResult::id).containsExactly(uuid(31), uuid(32));
         assertThat(result.nextCursor()).isEmpty();
-        verify(postFeedCache).upsertGlobalHot(projectionOf(firstPost), "hot-v2", 7L, 3L);
-        verify(postFeedCache).upsertGlobalHot(projectionOf(secondPost), "hot-v2", 7L, 3L);
+        verify(postFeedCache).upsertGlobalHotBatch(List.of(
+                new PostFeedCache.HotProjectionUpdate(projectionOf(firstPost), 7L, 3L),
+                new PostFeedCache.HotProjectionUpdate(projectionOf(secondPost), 7L, 3L)
+        ), "hot-v2");
     }
 
     @Test
@@ -873,7 +875,9 @@ class FeedReadApplicationServiceTest {
 
         assertThat(result.rankVersion()).isEqualTo("hot-v9");
         verify(postFeedCache).writeRankVersion("hot-v9");
-        verify(postFeedCache).upsertGlobalHot(projectionOf(firstPost), "hot-v9", 7L, 3L);
+        verify(postFeedCache).upsertGlobalHotBatch(List.of(
+                new PostFeedCache.HotProjectionUpdate(projectionOf(firstPost), 7L, 3L)
+        ), "hot-v9");
     }
 
     @Test
@@ -921,7 +925,9 @@ class FeedReadApplicationServiceTest {
 
         assertThat(result.items()).singleElement().satisfies(item -> assertThat(item.id()).isEqualTo(uuid(42)));
         assertThat(result.nextCursor()).isEmpty();
-        verify(postFeedCache).upsertBoardHot(boardId, projectionOf(boardPost), "hot-v2", 7L, 3L);
+        verify(postFeedCache).upsertBoardHotBatch(boardId, List.of(
+                new PostFeedCache.HotProjectionUpdate(projectionOf(boardPost), 7L, 3L)
+        ), "hot-v2");
     }
 
     @Test

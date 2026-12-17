@@ -94,6 +94,32 @@ class BookmarkMapperPersistenceTest {
     }
 
     @Test
+    void countByPostIdsShouldGroupBookmarksByRequestedPost() {
+        Date createTime = Date.from(Instant.parse("2026-07-20T12:00:00Z"));
+        insertPost(0, createTime);
+        UUID secondUser = UUID.fromString("00000000-0000-7000-8000-000000000605");
+        jdbcTemplate.update(
+                "insert into post_bookmark(user_id, post_id, create_time) values (?, ?, ?)",
+                BinaryUuidCodec.toBytes(BOOKMARKER_ID),
+                BinaryUuidCodec.toBytes(POST_ID),
+                Timestamp.from(createTime.toInstant())
+        );
+        jdbcTemplate.update(
+                "insert into post_bookmark(user_id, post_id, create_time) values (?, ?, ?)",
+                BinaryUuidCodec.toBytes(secondUser),
+                BinaryUuidCodec.toBytes(POST_ID),
+                Timestamp.from(createTime.toInstant())
+        );
+
+        var rows = bookmarkMapper.countByPostIds(List.of(POST_ID, UUID.randomUUID()));
+
+        assertThat(rows).singleElement().satisfies(row -> {
+            assertThat(row.getPostId()).isEqualTo(POST_ID);
+            assertThat(row.getBookmarkCount()).isEqualTo(2L);
+        });
+    }
+
+    @Test
     void atomicInsertShouldReturnCreatedDuplicateAndDeletedOutcomes() {
         Date createTime = Date.from(Instant.parse("2026-07-20T12:00:00Z"));
         insertPost(0, createTime);

@@ -1,6 +1,7 @@
 package com.nowcoder.community.content.infrastructure.persistence.mapper;
 
 import com.nowcoder.community.content.infrastructure.persistence.dataobject.CommentDataObject;
+import com.nowcoder.community.content.infrastructure.persistence.dataobject.CommentReplyCountDataObject;
 import org.apache.ibatis.annotations.Mapper;
 import org.apache.ibatis.annotations.Param;
 
@@ -19,6 +20,13 @@ public interface CommentMapper {
             @Param("limit") int limit
     );
 
+    List<CommentDataObject> selectRootCommentCandidates(
+            @Param("postId") UUID postId,
+            @Param("limit") int limit
+    );
+
+    List<CommentDataObject> selectRootCommentsByIds(@Param("commentIds") List<UUID> commentIds);
+
     List<CommentDataObject> selectRepliesAfter(
             @Param("rootCommentId") UUID rootCommentId,
             @Param("boundaryTime") Date boundaryTime,
@@ -33,6 +41,8 @@ public interface CommentMapper {
     );
 
     List<CommentDataObject> selectLatestPostActivitiesByPostIds(@Param("postIds") List<UUID> postIds);
+
+    List<CommentReplyCountDataObject> countActiveRepliesByRootIds(@Param("rootCommentIds") List<UUID> rootCommentIds);
 
     int insert(CommentDataObject comment);
 

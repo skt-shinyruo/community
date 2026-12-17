@@ -21,6 +21,63 @@ import static org.awaitility.Awaitility.await;
 class RoomLocalPresenceServiceTest {
 
     @Test
+    void activatesOnlyOnFirstLocalConnectionAndDeactivatesOnlyOnLastLeave() {
+        RecordingDirectory directory = new RecordingDirectory();
+        RoomLocalIndex index = new RoomLocalIndex();
+        RoomLocalPresenceService service = service(index, directory);
+        UUID roomId = uuid(8);
+        ConnectionSession first = connection("c1");
+        ConnectionSession second = connection("c2");
+
+        service.joinLocalRoom(roomId, first);
+        service.joinLocalRoom(roomId, first);
+        service.joinLocalRoom(roomId, second);
+
+        assertThat(directory.operations()).containsExactly("activate:" + roomId);
+        assertThat(directory.activeWorkerIds(roomId)).containsExactly("worker-a");
+
+        service.leaveLocalRoom(roomId, first);
+        service.leaveLocalRoom(roomId, first);
+
+        assertThat(directory.operations()).containsExactly("activate:" + roomId);
+        assertThat(index.hasConnections(roomId)).isTrue();
+        assertThat(directory.activeWorkerIds(roomId)).containsExactly("worker-a");
+
+        service.leaveLocalRoom(roomId, second);
+
+        assertThat(index.hasConnections(roomId)).isFalse();
+        assertThat(directory.operations()).containsExactly(
+                "activate:" + roomId,
+                "deactivate:" + roomId
+        );
+        assertThat(directory.activeWorkerIds(roomId)).isEmpty();
+    }
+
+    @Test
+    void refreshRetriesFailedActivationOnceWithoutReactivatingOnAdditionalJoins() {
+        RecordingDirectory directory = new RecordingDirectory();
+        RoomLocalPresenceService service = service(new RoomLocalIndex(), directory);
+        UUID roomId = uuid(9);
+        ConnectionSession first = connection("c1");
+        ConnectionSession second = connection("c2");
+        directory.failNextActivation(roomId);
+
+        service.joinLocalRoom(roomId, first);
+        service.joinLocalRoom(roomId, second);
+
+        assertThat(directory.activeWorkerIds(roomId)).isEmpty();
+        assertThat(directory.operations()).containsExactly("activate:" + roomId);
+
+        service.refreshPresence();
+
+        assertThat(directory.activeWorkerIds(roomId)).containsExactly("worker-a");
+        assertThat(directory.operations()).containsExactly(
+                "activate:" + roomId,
+                "activate:" + roomId
+        );
+    }
+
+    @Test
     void joinKeepsLocalMembershipWhenActivationFails() {
         RecordingDirectory directory = new RecordingDirectory();
         RoomLocalIndex index = new RoomLocalIndex();

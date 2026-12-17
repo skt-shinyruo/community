@@ -33,14 +33,19 @@ public class MyBatisLikeRepository implements LikeRepository {
     @Override
     public boolean addLike(LikeRelation relation) {
         try {
-            return mapper.insertLike(
+            int inserted = mapper.insertLike(
                     relation.relationInstanceId(),
                     relation.actorUserId(),
                     relation.entityType(),
                     relation.entityId(),
                     relation.entityUserId(),
                     relation.postId()
-            ) > 0;
+            );
+            if (inserted <= 0) {
+                return false;
+            }
+            mapper.incrementEntityLikeCount(relation.entityType(), relation.entityId(), 1L);
+            return true;
         } catch (DuplicateKeyException ignored) {
             // 唯一约束冲突视为幂等重复
             return false;
@@ -49,34 +54,23 @@ public class MyBatisLikeRepository implements LikeRepository {
 
     @Override
     public boolean removeLike(LikeRelation expectedRelation) {
-        return mapper.deleteLike(
+        int deleted = mapper.deleteLike(
                 expectedRelation.actorUserId(),
                 expectedRelation.entityType(),
                 expectedRelation.entityId(),
                 expectedRelation.relationInstanceId()
-        ) > 0;
+        );
+        if (deleted <= 0) {
+            return false;
+        }
+        mapper.adjustEntityLikeCount(expectedRelation.entityType(), expectedRelation.entityId(), -1L);
+        return true;
     }
 
     @Override
     public long nextRelationEventVersion(UUID actorUserId, int entityType, UUID entityId) {
-        mapper.ensureRelationEventVersion(actorUserId, entityType, entityId);
-        long currentVersion = mapper.selectRelationEventVersionForUpdate(actorUserId, entityType, entityId);
-        long nextVersion;
-        try {
-            nextVersion = Math.addExact(currentVersion, 1L);
-        } catch (ArithmeticException overflow) {
-            throw new IllegalStateException("like relation event version exhausted", overflow);
-        }
-        if (mapper.updateRelationEventVersion(
-                actorUserId,
-                entityType,
-                entityId,
-                currentVersion,
-                nextVersion
-        ) != 1) {
-            throw new IllegalStateException("failed to advance locked like relation event version");
-        }
-        return nextVersion;
+        mapper.incrementRelationEventVersion(actorUserId, entityType, entityId);
+        return mapper.selectRelationEventVersion(actorUserId, entityType, entityId);
     }
 
     @Override

@@ -11,12 +11,31 @@ import { normalizeOpaqueId, normalizeOpaqueIds } from '../utils/opaqueId'
 const USER_TTL_MS = 60 * 1000
 const LIKE_TTL_MS = 30 * 1000
 
+const userInflight = new Map()
+const likeCountInflight = new Map()
+const likeStatusInflight = new Map()
+
 function isFresh(entry) {
   return entry && typeof entry.expiresAt === 'number' && entry.expiresAt > Date.now()
 }
 
 function likeKey(entityType, entityId) {
   return `${Number(entityType || 0)}:${normalizeOpaqueId(entityId)}`
+}
+
+function scopedLikeStatusKey(scope, entityType, entityId) {
+  return `${scope}:${likeKey(entityType, entityId)}`
+}
+
+function startTracked(inflight, keys, task) {
+  const promise = Promise.resolve(task())
+  const tracked = promise.finally(() => {
+    for (const key of keys) {
+      if (inflight.get(key) === tracked) inflight.delete(key)
+    }
+  })
+  for (const key of keys) inflight.set(key, tracked)
+  return tracked
 }
 
 export const usePostMetaCacheStore = defineStore('postMetaCache', {
@@ -71,15 +90,27 @@ export const usePostMetaCacheStore = defineStore('postMetaCache', {
       }
 
       if (missing.length > 0) {
-        const { data } = await batchUserSummary(missing)
-        const t = Date.now()
-        if (Array.isArray(data)) {
-          for (const u of data) {
-            const id = normalizeOpaqueId(u?.id)
-            if (!id) continue
-            this.users[id] = { value: u, expiresAt: t + USER_TTL_MS }
-          }
+        const waits = []
+        const toFetch = []
+        for (const id of missing) {
+          const existing = userInflight.get(id)
+          if (existing) waits.push(existing)
+          else toFetch.push(id)
         }
+        if (toFetch.length > 0) {
+          waits.push(startTracked(userInflight, toFetch, async () => {
+            const { data } = await batchUserSummary(toFetch)
+            const t = Date.now()
+            if (Array.isArray(data)) {
+              for (const u of data) {
+                const id = normalizeOpaqueId(u?.id)
+                if (!id) continue
+                this.users[id] = { value: u, expiresAt: t + USER_TTL_MS }
+              }
+            }
+          }))
+        }
+        await Promise.all(waits)
       }
 
       const out = {}
@@ -101,18 +132,35 @@ export const usePostMetaCacheStore = defineStore('postMetaCache', {
       }
 
       if (missing.length > 0) {
-        const { data } = await getLikeCounts(entityType, missing)
-        const t = Date.now()
+        const waits = []
+        const toFetch = []
         for (const id of missing) {
-          if (!Object.prototype.hasOwnProperty.call(data || {}, String(id))) {
-            throw new Error(`点赞数缺少实体 ${id}`)
-          }
-          const v = Number(data[String(id)])
-          if (!Number.isFinite(v)) {
-            throw new Error(`点赞数非法 ${id}`)
-          }
-          this.likeCounts[likeKey(entityType, id)] = { value: v, expiresAt: t + LIKE_TTL_MS }
+          const key = likeKey(entityType, id)
+          const existing = likeCountInflight.get(key)
+          if (existing) waits.push(existing)
+          else toFetch.push(id)
         }
+        if (toFetch.length > 0) {
+          waits.push(startTracked(
+            likeCountInflight,
+            toFetch.map((id) => likeKey(entityType, id)),
+            async () => {
+              const { data } = await getLikeCounts(entityType, toFetch)
+              const t = Date.now()
+              for (const id of toFetch) {
+                if (!Object.prototype.hasOwnProperty.call(data || {}, String(id))) {
+                  throw new Error(`点赞数缺少实体 ${id}`)
+                }
+                const v = Number(data[String(id)])
+                if (!Number.isFinite(v)) {
+                  throw new Error(`点赞数非法 ${id}`)
+                }
+                this.likeCounts[likeKey(entityType, id)] = { value: v, expiresAt: t + LIKE_TTL_MS }
+              }
+            }
+          ))
+        }
+        await Promise.all(waits)
       }
 
       const out = {}
@@ -135,22 +183,39 @@ export const usePostMetaCacheStore = defineStore('postMetaCache', {
       }
 
       if (missing.length > 0) {
-        const { data } = await getLikeStatuses(entityType, missing)
-        if (this.syncLikeStatusScope() !== requestScope) {
-          return this.ensureLikeStatuses(entityType, ids)
-        }
-        const t = Date.now()
+        const waits = []
+        const toFetch = []
         for (const id of missing) {
-          if (!Object.prototype.hasOwnProperty.call(data || {}, String(id))) {
-            throw new Error(`点赞状态缺少实体 ${id}`)
-          }
-          const raw = data[String(id)]
-          if (typeof raw !== 'boolean') {
-            throw new Error(`点赞状态非法 ${id}`)
-          }
-          const v = raw
-          this.likeStatuses[likeKey(entityType, id)] = { value: v, expiresAt: t + LIKE_TTL_MS }
+          const key = scopedLikeStatusKey(requestScope, entityType, id)
+          const existing = likeStatusInflight.get(key)
+          if (existing) waits.push(existing)
+          else toFetch.push(id)
         }
+        if (toFetch.length > 0) {
+          waits.push(startTracked(
+            likeStatusInflight,
+            toFetch.map((id) => scopedLikeStatusKey(requestScope, entityType, id)),
+            async () => {
+              const { data } = await getLikeStatuses(entityType, toFetch)
+              if (this.syncLikeStatusScope() !== requestScope) return
+              const t = Date.now()
+              for (const id of toFetch) {
+                if (!Object.prototype.hasOwnProperty.call(data || {}, String(id))) {
+                  throw new Error(`点赞状态缺少实体 ${id}`)
+                }
+                const raw = data[String(id)]
+                if (typeof raw !== 'boolean') {
+                  throw new Error(`点赞状态非法 ${id}`)
+                }
+                this.likeStatuses[likeKey(entityType, id)] = { value: raw, expiresAt: t + LIKE_TTL_MS }
+              }
+            }
+          ))
+        }
+        await Promise.all(waits)
+      }
+      if (this.syncLikeStatusScope() !== requestScope) {
+        return this.ensureLikeStatuses(entityType, ids)
       }
 
       const out = {}

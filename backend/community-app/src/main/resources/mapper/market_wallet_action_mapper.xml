@@ -71,7 +71,7 @@
         select <include refid="BaseColumns"/>
         from market_wallet_action
         where wallet_txn_id is not null
-          and status not in ('SUCCEEDED', 'PROCESSING')
+          and status in ('FAILED', 'RETRYING', 'DEAD')
           and (next_retry_at is null or next_retry_at &lt;= current_timestamp)
         order by coalesce(next_retry_at, update_time) asc, action_id asc
         limit #{limit}

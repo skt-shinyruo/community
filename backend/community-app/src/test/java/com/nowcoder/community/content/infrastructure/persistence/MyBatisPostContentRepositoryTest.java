@@ -33,6 +33,27 @@ class MyBatisPostContentRepositoryTest {
     }
 
     @Test
+    void listPostsByIdsAllowDeletedShouldKeepRequestedOrderAndForwardBatchToMapper() {
+        DiscussPostMapper discussPostMapper = mock(DiscussPostMapper.class);
+        MyBatisPostContentRepository repository = new MyBatisPostContentRepository(
+                discussPostMapper, new UuidV7Generator());
+        UUID firstPostId = UUID.randomUUID();
+        UUID secondPostId = UUID.randomUUID();
+        DiscussPost second = new DiscussPost();
+        second.setId(secondPostId);
+        DiscussPost first = new DiscussPost();
+        first.setId(firstPostId);
+        when(discussPostMapper.selectDiscussPostsByIdsAllowDeleted(List.of(firstPostId, secondPostId)))
+                .thenReturn(List.of(second, first));
+
+        List<DiscussPost> result = repository.listPostsByIdsAllowDeleted(
+                java.util.Arrays.asList(firstPostId, null, secondPostId));
+
+        assertThat(result).extracting(DiscussPost::getId).containsExactly(firstPostId, secondPostId);
+        verify(discussPostMapper).selectDiscussPostsByIdsAllowDeleted(List.of(firstPostId, secondPostId));
+    }
+
+    @Test
     void listHotPostsAfterShouldForwardStableSortBoundaryAndClampLookaheadLimit() {
         DiscussPostMapper discussPostMapper = mock(DiscussPostMapper.class);
         MyBatisPostContentRepository repository = new MyBatisPostContentRepository(
@@ -79,6 +100,27 @@ class MyBatisPostContentRepositoryTest {
         assertThat(repository.updateScore(postId, 12.5, 7L)).isEqualTo(4L);
 
         verify(discussPostMapper).updateScoreIfVersion(postId, 12.5, 7L);
+        verify(discussPostMapper).selectDiscussPostById(postId);
+    }
+
+    @Test
+    void adjustActiveCommentCountShouldReturnVersionAndBoardFromSingleFollowUpRead() {
+        DiscussPostMapper discussPostMapper = mock(DiscussPostMapper.class);
+        MyBatisPostContentRepository repository = new MyBatisPostContentRepository(
+                discussPostMapper, new UuidV7Generator());
+        UUID postId = UUID.randomUUID();
+        UUID boardId = UUID.randomUUID();
+        DiscussPost updated = new DiscussPost();
+        updated.setId(postId);
+        updated.setCategoryId(boardId);
+        updated.setStatus(DiscussPost.STATUS_NORMAL);
+        updated.setAggregateVersion(8L);
+        when(discussPostMapper.incrementActiveCommentCount(postId, -3)).thenReturn(1);
+        when(discussPostMapper.selectDiscussPostById(postId)).thenReturn(updated);
+
+        PostContentRepository.ActiveCommentCountUpdate update = repository.adjustActiveCommentCount(postId, -3);
+
+        assertThat(update).isEqualTo(new PostContentRepository.ActiveCommentCountUpdate(8L, boardId));
         verify(discussPostMapper).selectDiscussPostById(postId);
     }
 

@@ -268,7 +268,7 @@ shouldBootstrapSession(...)
       -> ready / anonymous / error
 ```
 
-`pendingSessionPromise` 按 auth store 实例和 `tokenGeneration` 共享同一次会话恢复，避免多个受保护页面并发进入时重复 refresh，也不会把上一份会话的 Promise 交给新会话。`refreshCoordinator.js` 的 refresh single-flight 使用同样的会话快照边界。
+`pendingSessionPromise` 按 auth store 实例和 `tokenGeneration` 共享同一次会话恢复，避免多个受保护页面并发进入时重复 refresh，也不会把上一份会话的 Promise 交给新会话。`frontend/src/main.js` 立即挂载应用壳，不再阻塞等待会话恢复；受保护路由和登录页仍由守卫等待 `ensureSessionReady(...)` 后决定跳转，首个公开路由在存在 access token / session hint 时由守卫等待一次会话恢复再渲染页面，因此公共页面首屏请求仍携带已恢复的身份，不会先匿名请求再因身份变化整页重拉；owner 暂时不可用时公开页保持可用。`refreshCoordinator.js` 的 refresh single-flight 使用同样的会话快照边界。
 
 Auth store 使用 `identityState=anonymous|unresolved|resolved` 表达身份快照。安装不同 access token 时必须同步清空旧 `me` 并推进 `tokenGeneration`；新 token 对应的 `/me` 暂时失败时保持 `unresolved`，不能组合成“新 token + 旧 me”。只有 refresh 或 `/me` 明确返回 `401/403` 才是权威认证失败并清空会话；网络错误、限流、服务端错误和缺少临时响应字段均保留当前会话并返回可重试错误。
 

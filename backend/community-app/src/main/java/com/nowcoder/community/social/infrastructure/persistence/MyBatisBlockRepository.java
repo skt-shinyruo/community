@@ -105,16 +105,12 @@ public class MyBatisBlockRepository implements BlockRepository {
 
     @Override
     public long nextBlockProjectionVersion() {
-        mapper.upsertVersionCounter(BLOCK_VERSION_COUNTER_ID);
-        long current = mapper.selectVersionCounterForUpdate(BLOCK_VERSION_COUNTER_ID);
-        long next = current + 1L;
-        mapper.updateVersionCounter(BLOCK_VERSION_COUNTER_ID, next);
-        return next;
+        mapper.incrementVersionCounter(BLOCK_VERSION_COUNTER_ID);
+        return mapper.selectVersionCounter(BLOCK_VERSION_COUNTER_ID);
     }
 
     @Override
     public long currentBlockProjectionVersion() {
-        mapper.upsertVersionCounter(BLOCK_VERSION_COUNTER_ID);
         return mapper.selectVersionCounter(BLOCK_VERSION_COUNTER_ID);
     }
 

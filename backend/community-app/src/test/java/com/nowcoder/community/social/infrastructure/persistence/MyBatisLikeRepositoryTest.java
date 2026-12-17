@@ -44,6 +44,7 @@ class MyBatisLikeRepositoryTest {
     void setUp() {
         jdbcTemplate.update("delete from social_like");
         jdbcTemplate.update("delete from social_like_relation_version");
+        jdbcTemplate.update("delete from social_like_target_state");
         jdbcTemplate.update("delete from social_user_like_count");
     }
 
@@ -56,6 +57,7 @@ class MyBatisLikeRepositoryTest {
         assertThat(repository.addLike(second)).isTrue();
         assertThat(repository.addLike(new LikeRelation(uuid(722), uuid(1), POST, ENTITY_ID, OWNER_ID)))
                 .isFalse();
+        assertThat(repository.countEntityLikes(POST, ENTITY_ID)).isEqualTo(2L);
 
         assertThat(repository.findLike(uuid(1), POST, ENTITY_ID)).contains(first);
         assertThat(repository.scanLikesByEntity(POST, ENTITY_ID, ZERO_UUID, 10))
@@ -69,15 +71,19 @@ class MyBatisLikeRepositoryTest {
         LikeRelation wrongInstance = new LikeRelation(uuid(731), uuid(1), POST, ENTITY_ID, OWNER_ID);
         LikeRelation second = relation(uuid(732), uuid(1));
         assertThat(repository.addLike(first)).isTrue();
+        assertThat(repository.countEntityLikes(POST, ENTITY_ID)).isEqualTo(1L);
 
         assertThat(repository.removeLike(wrongInstance)).isFalse();
         assertThat(repository.findLike(uuid(1), POST, ENTITY_ID)).contains(first);
         assertThat(repository.removeLike(first)).isTrue();
+        assertThat(repository.countEntityLikes(POST, ENTITY_ID)).isZero();
 
         assertThat(repository.addLike(second)).isTrue();
+        assertThat(repository.countEntityLikes(POST, ENTITY_ID)).isEqualTo(1L);
         assertThat(repository.removeLike(first)).isFalse();
         assertThat(repository.findLike(uuid(1), POST, ENTITY_ID)).contains(second);
         assertThat(repository.removeLike(second)).isTrue();
+        assertThat(repository.countEntityLikes(POST, ENTITY_ID)).isZero();
     }
 
     @Test

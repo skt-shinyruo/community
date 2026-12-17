@@ -29,7 +29,7 @@ spring:
         file-extension: yaml
   datasource:
     # Local HA keeps MySQL single-primary for writes; switch IM_CORE_DB_PRIMARY_HOST after manual promotion.
-    url: ${IM_CORE_DB_URL:jdbc:mysql://${IM_CORE_DB_PRIMARY_HOST:localhost}:3306/im_core?useSSL=false&allowPublicKeyRetrieval=true&serverTimezone=UTC}
+    url: ${IM_CORE_DB_URL:jdbc:mysql://${IM_CORE_DB_PRIMARY_HOST:localhost}:3306/im_core?useSSL=false&allowPublicKeyRetrieval=true&serverTimezone=UTC&rewriteBatchedStatements=true}
     username: ${IM_CORE_DB_USER:im_core}
     password: ${IM_CORE_DB_PASSWORD:imcorepass}
   kafka:

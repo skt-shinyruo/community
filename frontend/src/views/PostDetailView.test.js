@@ -292,6 +292,70 @@ describe('PostDetailView', () => {
     expect(wrapper.vm.page.post?.bookmarked).toBe(false)
   })
 
+  it('loads post detail and comments concurrently after blocked prefs are ready', async () => {
+    const postDetail = deferred()
+    getPostDetailMock.mockReturnValueOnce(postDetail.promise)
+    const wrapper = mountLoader()
+    await vi.waitFor(() => expect(getPostDetail).toHaveBeenCalledTimes(1))
+
+    expect(listComments).toHaveBeenCalledTimes(1)
+    expect(wrapper.vm.page.loading).toBe(true)
+
+    postDetail.resolve({
+      data: {
+        id: routeState.params.postId,
+        userId: 'author-a',
+        title: '并发加载的帖子',
+        blocks: [],
+        commentCount: 0,
+        likeCount: 0,
+        createTime: '2026-01-01T00:00:00Z'
+      },
+      traceId: 'trace-post-detail-concurrent'
+    })
+    await flushPromises()
+
+    expect(wrapper.vm.page.post?.title).toBe('并发加载的帖子')
+  })
+
+  it('ends the post skeleton before the author profile lands and starts follow status in parallel', async () => {
+    const postDetail = deferred()
+    const profile = deferred()
+    const followStatus = deferred()
+    getPostDetailMock.mockReturnValueOnce(postDetail.promise)
+    getUserProfileMock.mockReturnValueOnce(profile.promise)
+    getFollowStatusMock.mockReturnValueOnce(followStatus.promise)
+    const wrapper = mountLoader()
+    await vi.waitFor(() => expect(getPostDetail).toHaveBeenCalledTimes(1))
+
+    postDetail.resolve({
+      data: {
+        id: routeState.params.postId,
+        userId: 'author-x',
+        title: '作者资料未阻塞主帖',
+        blocks: [],
+        commentCount: 0,
+        likeCount: 0,
+        createTime: '2026-01-01T00:00:00Z'
+      },
+      traceId: 'trace-post-detail-secondary'
+    })
+    await vi.waitFor(() => {
+      expect(getUserProfile).toHaveBeenCalledWith('author-x')
+      expect(getFollowStatus).toHaveBeenCalledWith(3, 'author-x', { force: true })
+    })
+
+    expect(wrapper.vm.page.loading).toBe(false)
+    expect(wrapper.vm.page.postAuthor).toBe(null)
+
+    profile.resolve({ userId: 'author-x', username: 'Author X' })
+    followStatus.resolve({ data: true, traceId: 'trace-follow-status-parallel' })
+    await flushPromises()
+
+    expect(wrapper.vm.page.postAuthor?.username).toBe('Author X')
+    expect(wrapper.vm.postActions.followStatus).toBe(true)
+  })
+
   it('keeps the current post author when the previous post author profile arrives late', async () => {
     const postB = 'bbbbbbbb-bbbb-7bbb-8bbb-bbbbbbbbbbbb'
     const staleAuthor = deferred()
@@ -782,6 +846,8 @@ describe('PostDetailView', () => {
       .toEqual(['brand new comment', 'first page comment', 'second page comment'])
     expect(wrapper.vm.discussion.composer.draft).toBe('')
     expect(wrapper.vm.discussion.hasNext).toBe(false)
+    expect(wrapper.vm.page.post?.commentCount).toBe(2)
+    expect(getPostDetail).toHaveBeenCalledTimes(1)
   })
 
   it('auto-loads appended comment pages until a deep-linked comment is found', async () => {

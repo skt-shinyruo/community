@@ -12,9 +12,14 @@ import org.slf4j.LoggerFactory;
 import java.time.Clock;
 import java.time.Duration;
 import java.time.Instant;
+import java.util.ArrayList;
 import java.util.HashMap;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.UUID;
+import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.CompletionException;
 import java.util.concurrent.Executors;
 import java.util.concurrent.ScheduledExecutorService;
 import java.util.concurrent.ScheduledFuture;
@@ -109,6 +114,15 @@ public class OutboxWorker implements AutoCloseable {
         }
 
         List<OutboxEvent> due = store.findDuePending(properties.getBatchSize(), pollTime);
+        if (due == null || due.isEmpty()) {
+            return 0;
+        }
+        long validCandidates = due.stream()
+                .filter(candidate -> candidate != null && candidate.id() != null)
+                .count();
+        if (validCandidates > 1L) {
+            return processBatch(due);
+        }
         int processed = 0;
 
         for (OutboxEvent candidate : due) {
@@ -171,6 +185,123 @@ public class OutboxWorker implements AutoCloseable {
         }
 
         return processed;
+    }
+
+    private int processBatch(List<OutboxEvent> due) {
+        List<UUID> candidateIds = due.stream()
+                .filter(candidate -> candidate != null && candidate.id() != null)
+                .map(OutboxEvent::id)
+                .toList();
+        if (candidateIds.isEmpty()) {
+            return 0;
+        }
+        Instant claimTime = clock.instant();
+        Instant leaseUntil = claimTime.plus(effectiveProcessingLease());
+        List<JdbcOutboxEventStore.ClaimedOutboxEvent> claimed =
+                store.claimDueBatch(candidateIds, leaseUntil, claimTime);
+        if (claimed == null || claimed.isEmpty()) {
+            return 0;
+        }
+        int processed = claimed.size();
+        List<PendingDispatch> pending = new ArrayList<>();
+        for (JdbcOutboxEventStore.ClaimedOutboxEvent row : claimed) {
+            if (row == null || row.event() == null || row.lease() == null) {
+                continue;
+            }
+            OutboxEvent event = row.event();
+            OutboxLease lease = row.lease();
+            OutboxHandler handler = handlers.get(event.topic());
+            if (handler == null) {
+                handleMissingHandler(event, lease, clock.instant());
+                continue;
+            }
+            LeaseHeartbeat heartbeat = startHeartbeat(event, lease);
+            CompletableFuture<Void> future = invokeAsyncHandler(event, handler);
+            pending.add(new PendingDispatch(event, lease, heartbeat, future));
+        }
+        if (pending.isEmpty()) {
+            return processed;
+        }
+        CompletableFuture<?>[] futures = pending.stream()
+                .map(PendingDispatch::future)
+                .toArray(CompletableFuture[]::new);
+        CompletableFuture.allOf(futures).handle((ignored, failure) -> null).join();
+        List<OutboxLease> succeeded = new ArrayList<>();
+        Map<OutboxLease, OutboxEvent> succeededEvents = new LinkedHashMap<>();
+        for (PendingDispatch dispatch : pending) {
+            boolean leaseOwned = dispatch.heartbeat().stopAndCheckOwnership();
+            if (!leaseOwned) {
+                recordLeaseLost(dispatch.event(), TRANSITION_HEARTBEAT);
+                continue;
+            }
+            Throwable failure = failureOf(dispatch.future());
+            if (failure != null) {
+                handleAsyncFailure(dispatch.event(), dispatch.lease(), failure);
+                continue;
+            }
+            succeeded.add(dispatch.lease());
+            succeededEvents.put(dispatch.lease(), dispatch.event());
+        }
+        if (!succeeded.isEmpty()) {
+            List<OutboxLease> lost = store.markSucceededBatch(succeeded, clock.instant());
+            if (lost != null) {
+                for (OutboxLease lease : lost) {
+                    OutboxEvent event = succeededEvents.get(lease);
+                    if (event != null) {
+                        recordLeaseLost(event, TRANSITION_SUCCESS);
+                    }
+                }
+            }
+        }
+        return processed;
+    }
+
+    private CompletableFuture<Void> invokeAsyncHandler(OutboxEvent event, OutboxHandler handler) {
+        TraceContextSnapshot snapshot = TraceContextSnapshot.fromStored(event.traceId(), event.traceparent());
+        try (var ignored = OtelTraceContext.openForInbound(
+                snapshot.traceparent(),
+                "outbox.process " + event.topic(),
+                SpanKind.CONSUMER
+        )) {
+            CompletableFuture<Void> future = handler.handleAsync(event);
+            return future == null
+                    ? CompletableFuture.failedFuture(new IllegalStateException("outbox handler returned null future"))
+                    : future;
+        } catch (RuntimeException error) {
+            return CompletableFuture.failedFuture(error);
+        }
+    }
+
+    private static Throwable failureOf(CompletableFuture<Void> future) {
+        if (future == null) {
+            return new IllegalStateException("outbox handler future is missing");
+        }
+        try {
+            future.join();
+            return null;
+        } catch (CompletionException error) {
+            Throwable cause = error.getCause() == null ? error : error.getCause();
+            while (cause instanceof CompletionException && cause.getCause() != null) {
+                cause = cause.getCause();
+            }
+            return cause;
+        } catch (RuntimeException error) {
+            return error;
+        }
+    }
+
+    private void handleAsyncFailure(OutboxEvent event, OutboxLease lease, Throwable failure) {
+        RuntimeException error = failure instanceof RuntimeException runtime
+                ? runtime
+                : new IllegalStateException(failure);
+        TraceContextSnapshot snapshot = TraceContextSnapshot.fromStored(event.traceId(), event.traceparent());
+        try (var ignored = OtelTraceContext.openForInbound(
+                snapshot.traceparent(),
+                "outbox.process " + event.topic(),
+                SpanKind.CONSUMER
+        )) {
+            handleFailure(event, lease, clock.instant(), error);
+        }
     }
 
     private int recoverExpiredLeases(Instant now) {
@@ -395,6 +526,14 @@ public class OutboxWorker implements AutoCloseable {
     @Override
     public void close() {
         heartbeatExecutor.shutdownNow();
+    }
+
+    private record PendingDispatch(
+            OutboxEvent event,
+            OutboxLease lease,
+            LeaseHeartbeat heartbeat,
+            CompletableFuture<Void> future
+    ) {
     }
 
     private final class LeaseHeartbeat {

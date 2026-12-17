@@ -6,6 +6,7 @@ import com.nowcoder.community.content.contracts.event.ContentContractEventCodec;
 import org.springframework.stereotype.Service;
 
 import java.util.Objects;
+import java.util.concurrent.CompletableFuture;
 
 @Service
 public class ContentEventDispatchApplicationService {
@@ -28,13 +29,19 @@ public class ContentEventDispatchApplicationService {
                         event.occurredAt(),
                         event.version()
                 ),
-                dispatcher::dispatch
+                dispatcher::dispatch,
+                dispatcher::dispatchAsync
         );
     }
 
     public void dispatch(DispatchContentEventCommand command) {
         Objects.requireNonNull(command, "command must not be null");
         dispatchSupport.dispatch(command.eventKey(), command.payloadJson());
+    }
+
+    public CompletableFuture<Void> dispatchAsync(DispatchContentEventCommand command) {
+        Objects.requireNonNull(command, "command must not be null");
+        return dispatchSupport.dispatchAsync(command.eventKey(), command.payloadJson());
     }
 
     public record DispatchContentEventCommand(String eventKey, String payloadJson) {

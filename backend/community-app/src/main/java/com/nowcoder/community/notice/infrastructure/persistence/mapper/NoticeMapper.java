@@ -21,7 +21,7 @@ public interface NoticeMapper {
 
     int selectNoticeUnreadCount(@Param("userId") UUID userId, @Param("topic") String topic);
 
-    List<NoticeTopicSummaryDataObject> selectTopicSummaries(
+    List<NoticeTopicSummaryDataObject> selectTopicSummaryCounts(
             @Param("userId") UUID userId,
             @Param("topics") List<String> topics
     );

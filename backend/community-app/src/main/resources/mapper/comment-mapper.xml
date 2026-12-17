@@ -35,6 +35,27 @@
         limit #{limit}
     </select>
 
+    <select id="selectRootCommentCandidates" resultType="com.nowcoder.community.content.infrastructure.persistence.dataobject.CommentDataObject">
+        select id, post_id, user_id, root_comment_id, create_time, version
+        from comment
+        where status = 0
+          and post_id = #{postId, jdbcType=BINARY}
+          and parent_comment_id is null
+        order by create_time desc, id desc
+        limit #{limit}
+    </select>
+
+    <select id="selectRootCommentsByIds" resultType="com.nowcoder.community.content.infrastructure.persistence.dataobject.CommentDataObject">
+        select <include refid="selectFields"></include>
+        from comment
+        where status = 0
+          and parent_comment_id is null
+          and id in
+          <foreach collection="commentIds" item="commentId" open="(" separator="," close=")">
+              #{commentId, jdbcType=BINARY}
+          </foreach>
+    </select>
+
     <select id="selectRepliesAfter" resultType="com.nowcoder.community.content.infrastructure.persistence.dataobject.CommentDataObject">
         select <include refid="selectFields"></include>
         from comment
@@ -154,6 +175,19 @@
         ) ranked
         where rn = 1
         order by post_id asc
+    </select>
+
+    <select id="countActiveRepliesByRootIds" resultType="com.nowcoder.community.content.infrastructure.persistence.dataobject.CommentReplyCountDataObject">
+        select root_comment_id as rootCommentId,
+               count(*) as replyCount
+        from comment
+        where status = 0
+          and parent_comment_id is not null
+          and root_comment_id in
+          <foreach collection="rootCommentIds" item="rootId" open="(" separator="," close=")">
+              #{rootId, jdbcType=BINARY}
+          </foreach>
+        group by root_comment_id
     </select>
 
     <update id="applyEdit">

@@ -63,6 +63,8 @@ class CommentReadApplicationServiceTest {
                 Instant.parse("2026-07-06T13:00:01Z"));
         when(commentContentRepository.listRootCommentsAfter(postId, null, null, ROOT_ORDER_LATEST, 3))
                 .thenReturn(List.of(firstComment, secondComment, probeComment));
+        when(commentContentRepository.countActiveRepliesByRootIds(List.of(firstCommentId, secondCommentId)))
+                .thenReturn(Map.of(firstCommentId, 2));
 
         CommentPageResult page = service.listRootComments(postId, "latest", "", 2);
 
@@ -74,6 +76,7 @@ class CommentReadApplicationServiceTest {
             assertThat(item.parentCommentId()).isNull();
             assertThat(item.replyToUserId()).isNull();
             assertThat(item.content()).isEqualTo("root & comment");
+            assertThat(item.replyCount()).isEqualTo(2);
         });
         assertThat(cursorCodec.decodeRoot(page.nextCursor(), postId, CommentSort.LATEST))
                 .contains(new CommentCursorCodec.Boundary(0L, secondTime, secondCommentId));
@@ -228,8 +231,11 @@ class CommentReadApplicationServiceTest {
                 secondCommentId, uuid(8), postId, secondCommentId, null, null, "second", secondTime);
         Comment zeroLike = comment(
                 zeroLikeId, uuid(9), postId, zeroLikeId, null, null, "zero", zeroTime);
-        when(commentContentRepository.listRootCommentsAfter(postId, null, null, ROOT_ORDER_LATEST, 200))
-                .thenReturn(List.of(zeroLike, topComment, secondComment));
+        List<Comment> candidates = List.of(zeroLike, topComment, secondComment);
+        when(commentContentRepository.listRootCommentCandidates(postId, 200))
+                .thenReturn(candidates);
+        when(commentContentRepository.listRootCommentsByIds(anyList()))
+                .thenReturn(candidates);
         when(likeQueryApi.counts(eq(COMMENT), anyList())).thenReturn(Map.of(
                 topCommentId, 5L,
                 secondCommentId, 5L,
@@ -243,6 +249,7 @@ class CommentReadApplicationServiceTest {
                 .containsExactly(topCommentId, secondCommentId);
         assertThat(cursorCodec.decodeRoot(page.nextCursor(), postId, CommentSort.HOT))
                 .contains(new CommentCursorCodec.Boundary(5L, secondTime, secondCommentId));
+        verify(commentContentRepository).listRootCommentsByIds(List.of(topCommentId, secondCommentId));
         verify(commentPageCache).putRootPage(postId, CommentSort.HOT, "", 2, page);
     }
 
@@ -273,7 +280,9 @@ class CommentReadApplicationServiceTest {
                 sameRankOlderId, uuid(7), postId, sameRankOlderId, null, null, "same rank older", olderTime);
         Comment lowerRank = comment(
                 lowerRankId, uuid(8), postId, lowerRankId, null, null, "lower rank", boundaryTime);
-        when(commentContentRepository.listRootCommentsAfter(postId, null, null, ROOT_ORDER_LATEST, 200))
+        when(commentContentRepository.listRootCommentCandidates(postId, 200))
+                .thenReturn(List.of(sameRankOlder, lowerRank));
+        when(commentContentRepository.listRootCommentsByIds(anyList()))
                 .thenReturn(List.of(sameRankOlder, lowerRank));
         when(likeQueryApi.counts(eq(COMMENT), anyList())).thenReturn(Map.of(
                 sameRankOlderId, 5L,
@@ -315,7 +324,9 @@ class CommentReadApplicationServiceTest {
                 newestLowLikeId, uuid(7), postId, newestLowLikeId, null, null, "newest low like", newestTime);
         Comment oldHighLike = comment(
                 oldHighLikeId, uuid(8), postId, oldHighLikeId, null, null, "old high like", oldTime);
-        when(commentContentRepository.listRootCommentsAfter(postId, null, null, ROOT_ORDER_LATEST, 200))
+        when(commentContentRepository.listRootCommentCandidates(postId, 200))
+                .thenReturn(List.of(newestLowLike, oldHighLike));
+        when(commentContentRepository.listRootCommentsByIds(anyList()))
                 .thenReturn(List.of(newestLowLike, oldHighLike));
         when(likeQueryApi.counts(eq(COMMENT), anyList())).thenReturn(Map.of(
                 newestLowLikeId, 0L,
@@ -353,7 +364,9 @@ class CommentReadApplicationServiceTest {
         Comment onlyComment = comment(
                 commentId, uuid(7), postId, commentId, null, null, "only",
                 Instant.parse("2026-07-06T13:00:00Z"));
-        when(commentContentRepository.listRootCommentsAfter(postId, null, null, ROOT_ORDER_LATEST, 200))
+        when(commentContentRepository.listRootCommentCandidates(postId, 200))
+                .thenReturn(List.of(onlyComment));
+        when(commentContentRepository.listRootCommentsByIds(anyList()))
                 .thenReturn(List.of(onlyComment));
         when(likeQueryApi.counts(eq(COMMENT), anyList()))
                 .thenThrow(new RuntimeException("social unavailable"));
@@ -588,6 +601,7 @@ class CommentReadApplicationServiceTest {
                 "cached",
                 Date.from(Instant.parse("2026-07-06T13:00:00Z")),
                 null,
+                0,
                 0
         );
     }

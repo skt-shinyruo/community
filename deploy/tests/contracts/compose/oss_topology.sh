@@ -30,6 +30,8 @@ assert_service_environment_value() {
 ./deploy/deployment.sh config --stack cluster --env-file deploy/stacks/cluster/.env.example --no-observability >"${cluster_full}"
 
 grep -F 'client_max_body_size ${NGINX_CLIENT_MAX_BODY_SIZE};' deploy/config/nginx/common.conf
+grep -F 'gzip on;' deploy/config/nginx/common.conf
+grep -F 'proxy_request_buffering off;' deploy/config/nginx/common.conf
 grep -F 'NGINX_CLIENT_MAX_BODY_SIZE=10g' deploy/stacks/single/.env.example
 grep -F 'NGINX_CLIENT_MAX_BODY_SIZE=10g' deploy/stacks/cluster/.env.example
 

@@ -22,7 +22,6 @@
 <script setup>
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { useRoute, RouterView } from 'vue-router'
-import { ensureSessionReady, shouldBootstrapSession } from './auth/session'
 import { useAuthStore } from './stores/auth'
 import { useInboxUnreadStore, shouldRefreshUnreadForPrivateMessage } from './stores/inboxUnread'
 import { identityScope } from './stores/identityScope'
@@ -55,17 +54,6 @@ const isAdminRoute = computed(() => String(route.meta?.navGroup || '') === 'admi
 
 const shellMode = computed(() => (isAdminRoute.value ? 'admin' : 'public'))
 
-async function bootstrapSession() {
-  if (!shouldBootstrapSession({ auth })) {
-    return
-  }
-  const session = await ensureSessionReady({ auth })
-  if (session.state === 'anonymous') {
-    auth.clear()
-  }
-}
-
-onMounted(bootstrapSession)
 
 // 未读角标生命周期：登录恢复/登出（身份变化）、窗口重新聚焦、IM 实时私信事件；不轮询。
 watch(

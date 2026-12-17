@@ -92,14 +92,12 @@ public interface BlockMapper {
             @Param("active") boolean active
     );
 
-    @Insert("insert into social_block_version_counter(id, current_version) values(#{id}, 0) on duplicate key update current_version = current_version")
-    int upsertVersionCounter(@Param("id") int id);
-
-    @Select("select current_version from social_block_version_counter where id = #{id} for update")
-    long selectVersionCounterForUpdate(@Param("id") int id);
-
-    @org.apache.ibatis.annotations.Update("update social_block_version_counter set current_version = #{version} where id = #{id}")
-    int updateVersionCounter(@Param("id") int id, @Param("version") long version);
+    @Insert("""
+            insert into social_block_version_counter(id, current_version)
+            values(#{id}, 1)
+            on duplicate key update current_version = current_version + 1
+            """)
+    int incrementVersionCounter(@Param("id") int id);
 
     @Select("select coalesce(max(current_version), 0) from social_block_version_counter where id = #{id}")
     long selectVersionCounter(@Param("id") int id);

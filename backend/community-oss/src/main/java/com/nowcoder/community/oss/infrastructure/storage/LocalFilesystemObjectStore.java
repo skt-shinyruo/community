@@ -7,6 +7,7 @@ import com.nowcoder.community.oss.application.port.PresignedObjectUrl;
 import com.nowcoder.community.oss.application.port.StoredObject;
 import org.springframework.util.StringUtils;
 
+import java.io.FilterInputStream;
 import java.io.IOException;
 import java.io.InputStream;
 import java.io.OutputStream;
@@ -83,6 +84,37 @@ public class LocalFilesystemObjectStore implements ObjectStore {
             return new StoredObject(Files.newInputStream(target), readContentType(target), Files.size(target));
         } catch (IOException e) {
             throw new ObjectStoreException("failed to get object " + key, e);
+        }
+    }
+
+    @Override
+    public StoredObject getRange(String bucket, String key, long offset, long length) {
+        if (offset < 0 || length <= 0) {
+            throw new IllegalArgumentException("invalid byte range");
+        }
+        Path target = resolveDataPath(bucket, key);
+        if (!Files.isRegularFile(target)) {
+            throw new IllegalArgumentException("object not found: " + key);
+        }
+        try {
+            long size = Files.size(target);
+            if (offset >= size || length > size - offset) {
+                throw new IllegalArgumentException("byte range outside object: " + key);
+            }
+            InputStream input = Files.newInputStream(target);
+            try {
+                input.skipNBytes(offset);
+                return new StoredObject(
+                        new RangeInputStream(input, length),
+                        readContentType(target),
+                        length
+                );
+            } catch (IOException | RuntimeException exception) {
+                input.close();
+                throw exception;
+            }
+        } catch (IOException e) {
+            throw new ObjectStoreException("failed to get object range " + key, e);
         }
     }
 
@@ -198,5 +230,51 @@ public class LocalFilesystemObjectStore implements ObjectStore {
 
     private String urlEncode(String value) {
         return URLEncoder.encode(value, StandardCharsets.UTF_8);
+    }
+
+    private static final class RangeInputStream extends FilterInputStream {
+
+        private long remaining;
+
+        private RangeInputStream(InputStream input, long length) {
+            super(input);
+            this.remaining = length;
+        }
+
+        @Override
+        public int read() throws IOException {
+            if (remaining <= 0) {
+                return -1;
+            }
+            int value = super.read();
+            if (value >= 0) {
+                remaining--;
+            }
+            return value;
+        }
+
+        @Override
+        public int read(byte[] buffer, int offset, int length) throws IOException {
+            if (remaining <= 0) {
+                return -1;
+            }
+            int read = super.read(buffer, offset, (int) Math.min(length, remaining));
+            if (read > 0) {
+                remaining -= read;
+            }
+            return read;
+        }
+
+        @Override
+        public long skip(long count) throws IOException {
+            long skipped = super.skip(Math.min(count, remaining));
+            remaining -= skipped;
+            return skipped;
+        }
+
+        @Override
+        public int available() throws IOException {
+            return (int) Math.min(super.available(), remaining);
+        }
     }
 }

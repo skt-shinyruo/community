@@ -3,6 +3,7 @@ package com.nowcoder.community.im.core.policy;
 import com.nowcoder.community.common.security.jwt.JwtCodecs;
 import com.nowcoder.community.common.security.jwt.JwtProperties;
 import com.nowcoder.community.im.common.policy.PrivateMessagePolicyDecision;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.security.oauth2.jose.jws.MacAlgorithm;
 import org.springframework.security.oauth2.jwt.JwsHeader;
@@ -13,6 +14,7 @@ import org.springframework.stereotype.Component;
 import org.springframework.util.StringUtils;
 import org.springframework.web.client.RestClient;
 
+import java.time.Clock;
 import java.time.Duration;
 import java.time.Instant;
 import java.util.List;
@@ -31,12 +33,24 @@ public class OwnerApiPrivateMessagePolicyVerifier implements PrivateMessagePolic
     private final Duration requestTimeout;
     private final Duration rejectionCacheTtl;
     private final int rejectionCacheMaxEntries;
+    private final Clock clock;
     private final Map<DecisionKey, CachedDecision> cache = new ConcurrentHashMap<>();
+    private volatile CachedBearer cachedBearer;
 
+    @Autowired
     public OwnerApiPrivateMessagePolicyVerifier(
             @Qualifier("imPolicyRestClient") RestClient restClient,
             ImCorePolicyClientProperties properties,
             JwtProperties jwtProperties
+    ) {
+        this(restClient, properties, jwtProperties, Clock.systemUTC());
+    }
+
+    OwnerApiPrivateMessagePolicyVerifier(
+            @Qualifier("imPolicyRestClient") RestClient restClient,
+            ImCorePolicyClientProperties properties,
+            JwtProperties jwtProperties,
+            Clock clock
     ) {
         this.restClient = restClient;
         this.jwtEncoder = JwtCodecs.serviceTokenEncoder(jwtProperties);
@@ -46,6 +60,7 @@ public class OwnerApiPrivateMessagePolicyVerifier implements PrivateMessagePolic
         this.requestTimeout = properties.normalizedRequestTimeout();
         this.rejectionCacheTtl = properties.normalizedRejectionCacheTtl();
         this.rejectionCacheMaxEntries = properties.normalizedRejectionCacheMaxEntries();
+        this.clock = clock == null ? Clock.systemUTC() : clock;
     }
 
     @Override
@@ -55,7 +70,7 @@ public class OwnerApiPrivateMessagePolicyVerifier implements PrivateMessagePolic
         }
         DecisionKey key = new DecisionKey(fromUserId, toUserId);
         CachedDecision cached = cache.get(key);
-        long now = System.currentTimeMillis();
+        long now = clock.millis();
         if (cached != null && cached.expiresAtEpochMs() > now) {
             return cached.decision();
         }
@@ -91,24 +106,44 @@ public class OwnerApiPrivateMessagePolicyVerifier implements PrivateMessagePolic
     }
 
     private String internalBearer() {
-        Instant now = Instant.now();
-        JwtClaimsSet claims = JwtClaimsSet.builder()
-                .issuer(issuer)
-                .subject("im-core")
-                .audience(List.of(audience))
-                .issuedAt(now)
-                .expiresAt(now.plusSeconds(Math.max(1L, requestTimeout.toSeconds() + 300L)))
-                .claim("scope", StringUtils.hasText(internalScope) ? internalScope.trim() : "im.realtime.internal")
-                .build();
-        JwsHeader header = JwsHeader.with(MacAlgorithm.HS256)
-                .type(JwtCodecs.SERVICE_TOKEN_TYPE)
-                .build();
-        return "Bearer " + jwtEncoder.encode(JwtEncoderParameters.from(header, claims)).getTokenValue();
+        long nowMillis = clock.millis();
+        CachedBearer cached = cachedBearer;
+        if (cached != null && cached.refreshAtEpochMs() > nowMillis) {
+            return cached.authorization();
+        }
+        synchronized (this) {
+            nowMillis = clock.millis();
+            cached = cachedBearer;
+            if (cached != null && cached.refreshAtEpochMs() > nowMillis) {
+                return cached.authorization();
+            }
+            Instant now = clock.instant();
+            long ttlSeconds = Math.max(1L, requestTimeout.toSeconds() + 300L);
+            JwtClaimsSet claims = JwtClaimsSet.builder()
+                    .issuer(issuer)
+                    .subject("im-core")
+                    .audience(List.of(audience))
+                    .issuedAt(now)
+                    .expiresAt(now.plusSeconds(ttlSeconds))
+                    .claim("scope", StringUtils.hasText(internalScope) ? internalScope.trim() : "im.realtime.internal")
+                    .build();
+            JwsHeader header = JwsHeader.with(MacAlgorithm.HS256)
+                    .type(JwtCodecs.SERVICE_TOKEN_TYPE)
+                    .build();
+            String authorization = "Bearer " + jwtEncoder.encode(JwtEncoderParameters.from(header, claims)).getTokenValue();
+            long ttlMillis = ttlSeconds * 1000L;
+            long marginMillis = Math.min(30_000L, ttlMillis / 2L);
+            cachedBearer = new CachedBearer(authorization, nowMillis + ttlMillis - marginMillis);
+            return authorization;
+        }
     }
 
     private record DecisionKey(UUID fromUserId, UUID toUserId) {
     }
 
     private record CachedDecision(PrivateMessagePolicyDecision decision, long expiresAtEpochMs) {
+    }
+
+    private record CachedBearer(String authorization, long refreshAtEpochMs) {
     }
 }

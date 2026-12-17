@@ -75,7 +75,7 @@ mkdir -p "${output_dir}"
   env_line AUTH_PASSWORD_RESET_QUOTA_HMAC_SECRET "$(require_process_env_then_dotenv_value AUTH_PASSWORD_RESET_QUOTA_HMAC_SECRET)"
   env_line AUTH_PASSWORD_RESET_PREVIOUS_IDENTIFIER_HMAC_SECRETS "$(resolve_process_env_then_dotenv_then_fallback AUTH_PASSWORD_RESET_PREVIOUS_IDENTIFIER_HMAC_SECRETS)"
   env_line DRIVE_SHARE_TICKET_SECRET "$(require_process_env_then_dotenv_value DRIVE_SHARE_TICKET_SECRET)"
-  env_line DB_URL "jdbc:mysql://127.0.0.1:$(require_process_env_then_dotenv_value MYSQL_HOST_PORT)/community?useUnicode=true&characterEncoding=utf8&serverTimezone=UTC&useSSL=false&allowPublicKeyRetrieval=true"
+  env_line DB_URL "jdbc:mysql://127.0.0.1:$(require_process_env_then_dotenv_value MYSQL_HOST_PORT)/community?useUnicode=true&characterEncoding=utf8&serverTimezone=UTC&useSSL=false&allowPublicKeyRetrieval=true&rewriteBatchedStatements=true"
   env_line DB_USERNAME "$(resolve_process_env_then_dotenv_then_fallback MYSQL_USER community)"
   env_line DB_PASSWORD "$(require_process_env_then_dotenv_value MYSQL_PASSWORD)"
   env_line SPRING_DATA_REDIS_HOST 127.0.0.1
@@ -95,7 +95,7 @@ mkdir -p "${output_dir}"
 {
   write_common 18090
   env_line JWT_SERVICE_HMAC_SECRET "$(require_process_env_then_dotenv_value JWT_SERVICE_HMAC_SECRET)"
-  env_line OSS_DB_URL "jdbc:mysql://127.0.0.1:$(require_process_env_then_dotenv_value MYSQL_HOST_PORT)/community_oss?useUnicode=true&characterEncoding=utf8&serverTimezone=UTC&useSSL=false&allowPublicKeyRetrieval=true"
+  env_line OSS_DB_URL "jdbc:mysql://127.0.0.1:$(require_process_env_then_dotenv_value MYSQL_HOST_PORT)/community_oss?useUnicode=true&characterEncoding=utf8&serverTimezone=UTC&useSSL=false&allowPublicKeyRetrieval=true&rewriteBatchedStatements=true"
   env_line OSS_DB_USERNAME "$(resolve_process_env_then_dotenv_then_fallback OSS_MYSQL_USER community_oss)"
   env_line OSS_DB_PASSWORD "$(require_process_env_then_dotenv_value OSS_MYSQL_PASSWORD)"
   env_line OSS_OBJECT_STORE_MODE garage
@@ -128,7 +128,7 @@ mkdir -p "${output_dir}"
 {
   write_common 18082
   env_line JWT_SERVICE_HMAC_SECRET "$(require_process_env_then_dotenv_value JWT_SERVICE_HMAC_SECRET)"
-  env_line IM_CORE_DB_URL "jdbc:mysql://127.0.0.1:$(require_process_env_then_dotenv_value MYSQL_HOST_PORT)/im_core?useUnicode=true&characterEncoding=utf8&serverTimezone=UTC&useSSL=false&allowPublicKeyRetrieval=true"
+  env_line IM_CORE_DB_URL "jdbc:mysql://127.0.0.1:$(require_process_env_then_dotenv_value MYSQL_HOST_PORT)/im_core?useUnicode=true&characterEncoding=utf8&serverTimezone=UTC&useSSL=false&allowPublicKeyRetrieval=true&rewriteBatchedStatements=true"
   env_line IM_CORE_DB_USER "$(resolve_process_env_then_dotenv_then_fallback IM_MYSQL_USER im_core)"
   env_line IM_CORE_DB_PASSWORD "$(require_process_env_then_dotenv_value IM_MYSQL_PASSWORD)"
   env_line KAFKA_BOOTSTRAP_SERVERS "127.0.0.1:$(require_process_env_then_dotenv_value KAFKA_HOST_PORT)"

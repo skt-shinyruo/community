@@ -7,6 +7,8 @@ import com.nowcoder.community.user.application.UserEventDispatchApplicationServi
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Component;
 
+import java.util.concurrent.CompletableFuture;
+
 @Component
 public class UserEventKafkaOutboxHandler implements OutboxHandler {
 
@@ -32,8 +34,19 @@ public class UserEventKafkaOutboxHandler implements OutboxHandler {
             return;
         }
         applicationService.dispatch(new DispatchUserEventCommand(
-                event == null ? null : event.eventKey(),
-                event == null ? null : event.payload()
+                event.eventKey(),
+                event.payload()
+        ));
+    }
+
+    @Override
+    public CompletableFuture<Void> handleAsync(OutboxEvent event) {
+        if (event == null) {
+            return CompletableFuture.completedFuture(null);
+        }
+        return applicationService.dispatchAsync(new DispatchUserEventCommand(
+                event.eventKey(),
+                event.payload()
         ));
     }
 }

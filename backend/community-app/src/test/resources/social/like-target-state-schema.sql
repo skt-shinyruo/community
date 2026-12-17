@@ -5,6 +5,7 @@ create table if not exists social_like_target_state (
   source_event_id varchar(128),
   source_version bigint not null default 0,
   deleted_at timestamp(3),
+  like_count bigint not null default 0,
   updated_at timestamp(3) not null default current_timestamp,
   primary key (entity_type, entity_id),
   constraint ck_social_like_target_state_status check (status in ('ACTIVE', 'DELETED'))

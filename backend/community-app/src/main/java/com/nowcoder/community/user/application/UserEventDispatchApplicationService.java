@@ -6,6 +6,7 @@ import com.nowcoder.community.user.contracts.event.UserContractEventCodec;
 import org.springframework.stereotype.Service;
 
 import java.util.Objects;
+import java.util.concurrent.CompletableFuture;
 
 @Service
 public class UserEventDispatchApplicationService {
@@ -21,13 +22,19 @@ public class UserEventDispatchApplicationService {
                 contractEventCodec::deserialize,
                 contractEventCodec::decode,
                 event -> new OwnerEventDispatchSupport.EnvelopeMetadata(event.eventId(), event.type()),
-                dispatcher::dispatch
+                dispatcher::dispatch,
+                dispatcher::dispatchAsync
         );
     }
 
     public void dispatch(DispatchUserEventCommand command) {
         Objects.requireNonNull(command, "command must not be null");
         dispatchSupport.dispatch(command.eventKey(), command.payloadJson());
+    }
+
+    public CompletableFuture<Void> dispatchAsync(DispatchUserEventCommand command) {
+        Objects.requireNonNull(command, "command must not be null");
+        return dispatchSupport.dispatchAsync(command.eventKey(), command.payloadJson());
     }
 
     public record DispatchUserEventCommand(String eventKey, String payloadJson) {

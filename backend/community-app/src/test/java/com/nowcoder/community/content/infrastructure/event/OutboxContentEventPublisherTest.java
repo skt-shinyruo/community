@@ -285,6 +285,45 @@ class OutboxContentEventPublisherTest {
     }
 
     @Test
+    void publishCommentsDeletedShouldBatchEnqueueTheSamePerCommentContractEvents() throws Exception {
+        JacksonJsonCodec jsonCodec = new JacksonJsonCodec(JacksonJsonCodec.standardMapper());
+        JdbcOutboxEventStore store = mock(JdbcOutboxEventStore.class);
+        OutboxContentEventPublisher publisher = publisher(
+                new JacksonContentContractEventCodec(jsonCodec), store, TOPIC);
+        UUID addedId = uuid(621);
+        UUID removedId = uuid(622);
+        UUID postId = uuid(623);
+        Instant at = Instant.parse("2026-07-20T12:00:00Z");
+        List<CommentPayload> payloads = List.of(
+                new CommentPayload(addedId, postId, uuid(624), 1, postId, null, null, at, 3L),
+                new CommentPayload(removedId, postId, uuid(625), 2, addedId, null, null, at, 3L)
+        );
+
+        publisher.publishCommentsDeleted(payloads);
+
+        @SuppressWarnings("unchecked")
+        ArgumentCaptor<List<JdbcOutboxEventStore.OutboxEventDraft>> captor = ArgumentCaptor.forClass(List.class);
+        verify(store).enqueueBatch(captor.capture());
+        verify(store, org.mockito.Mockito.never()).enqueue(
+                org.mockito.ArgumentMatchers.anyString(),
+                org.mockito.ArgumentMatchers.anyString(),
+                org.mockito.ArgumentMatchers.anyString(),
+                org.mockito.ArgumentMatchers.anyString()
+        );
+        List<JdbcOutboxEventStore.OutboxEventDraft> drafts = captor.getValue();
+        assertThat(drafts).extracting(JdbcOutboxEventStore.OutboxEventDraft::eventId)
+                .containsExactly("content:CommentDeleted:" + addedId, "content:CommentDeleted:" + removedId);
+        assertThat(drafts).extracting(JdbcOutboxEventStore.OutboxEventDraft::eventKey)
+                .containsExactly(addedId.toString(), removedId.toString());
+        assertThat(drafts).extracting(JdbcOutboxEventStore.OutboxEventDraft::topic)
+                .containsOnly(TOPIC);
+        ContentContractEvent first = jsonCodec.fromJson(drafts.get(0).payload(), ContentContractEvent.class);
+        assertThat(first.type()).isEqualTo(ContentEventTypes.COMMENT_DELETED);
+        assertThat(((ContentTypedEvent.CommentDeleted) new JacksonContentContractEventCodec(jsonCodec).decode(first))
+                .payload().commentId()).isEqualTo(addedId);
+    }
+
+    @Test
     void publishedContentOutboxPayloadsShouldDispatchAsTypedKafkaContractEvents() {
         JacksonJsonCodec jsonCodec = new JacksonJsonCodec(JacksonJsonCodec.standardMapper());
         JdbcOutboxEventStore store = mock(JdbcOutboxEventStore.class);

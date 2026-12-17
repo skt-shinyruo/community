@@ -28,6 +28,7 @@ import org.springframework.stereotype.Component;
 import org.springframework.util.StringUtils;
 import org.springframework.web.server.ResponseStatusException;
 import reactor.core.publisher.Mono;
+import reactor.core.scheduler.Schedulers;
 
 import java.time.Duration;
 import java.util.Map;
@@ -177,35 +178,52 @@ public class RealtimeFrameHandler {
                 return Mono.empty();
             }
 
-            connectionLifecycleService.connect(conn, ticket.sessionId(), ticket.userId(), ticket.workerId());
-            conn.output().trySendText(frameCodec.write(new ConnectedFrame("connected", ticket.sessionId())));
-            RealtimeEventLog.info(
-                    log,
-                    RealtimeEventLog.CATEGORY_ACCESS,
-                    "ws_connect",
-                    "success",
-                    conn.traceId(),
-                    "community.connection_id", conn.connectionId(),
-                    "user.id", conn.userId(),
-                    "community.session_id", conn.sessionId(),
-                    "community.worker_id", conn.workerId()
-            );
+            return Mono.<Void>fromRunnable(() -> {
+                        try {
+                            connectionLifecycleService.connect(conn, ticket.sessionId(), ticket.userId(), ticket.workerId());
+                            conn.output().trySendText(frameCodec.write(new ConnectedFrame("connected", ticket.sessionId())));
+                            RealtimeEventLog.info(
+                                    log,
+                                    RealtimeEventLog.CATEGORY_ACCESS,
+                                    "ws_connect",
+                                    "success",
+                                    conn.traceId(),
+                                    "community.connection_id", conn.connectionId(),
+                                    "user.id", conn.userId(),
+                                    "community.session_id", conn.sessionId(),
+                                    "community.worker_id", conn.workerId()
+                            );
+                        } catch (ResponseStatusException e) {
+                            rejectProjectionNotReady(conn, e);
+                        } catch (RuntimeException e) {
+                            rejectInvalidTicket(conn, e);
+                        }
+                    })
+                    .subscribeOn(Schedulers.boundedElastic());
         } catch (ResponseStatusException e) {
-            rejectAndClose(conn, "connect", "", "", e.getStatusCode().value(), "projection_not_ready", e.getReason());
+            rejectProjectionNotReady(conn, e);
         } catch (RuntimeException e) {
-            RealtimeEventLog.warn(
-                    log,
-                    RealtimeEventLog.CATEGORY_SECURITY,
-                    "ws_connect",
-                    "denied",
-                    conn.traceId(),
-                    "community.reason_code", "invalid_ticket",
-                    "community.connection_id", conn.connectionId(),
-                    "community.error_class", errorClass(e)
-            );
-            rejectAndClose(conn, "connect", "", "", 401, "invalid_ticket", "invalid ticket");
+            rejectInvalidTicket(conn, e);
         }
         return Mono.empty();
+    }
+
+    private void rejectProjectionNotReady(ConnectionSession conn, ResponseStatusException e) {
+        rejectAndClose(conn, "connect", "", "", e.getStatusCode().value(), "projection_not_ready", e.getReason());
+    }
+
+    private void rejectInvalidTicket(ConnectionSession conn, RuntimeException e) {
+        RealtimeEventLog.warn(
+                log,
+                RealtimeEventLog.CATEGORY_SECURITY,
+                "ws_connect",
+                "denied",
+                conn.traceId(),
+                "community.reason_code", "invalid_ticket",
+                "community.connection_id", conn.connectionId(),
+                "community.error_class", errorClass(e)
+        );
+        rejectAndClose(conn, "connect", "", "", 401, "invalid_ticket", "invalid ticket");
     }
 
     private Mono<Void> handleSendPrivate(ConnectionSession conn, JsonNode node) {

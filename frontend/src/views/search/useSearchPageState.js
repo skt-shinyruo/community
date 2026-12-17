@@ -25,7 +25,7 @@ export function normalizeSearchTag(value) {
 
 export function parseSearchRouteQuery(query = {}) {
   return {
-    keyword: typeof query?.q === 'string' ? query.q : '',
+    keyword: typeof query?.q === 'string' ? query.q.trim() : '',
     categoryId: normalizeOpaqueId(query?.categoryId),
     tag: normalizeSearchTag(query?.tag)
   }
@@ -117,6 +117,23 @@ export function useSearchPageState() {
     })
   }
 
+  // 动作写入路由的 query 必须与实际发起搜索的条件完全一致，避免 route watcher
+  // 观察到不同条件后把同一轮筛选再搜一次。
+  function normalizeCriteriaState() {
+    keyword.value = String(keyword.value || '').trim()
+    categoryId.value = normalizeOpaqueId(categoryId.value)
+    tagDraft.value = normalizeSearchTag(tagDraft.value)
+  }
+
+  function applyCriteriaToRoute() {
+    normalizeCriteriaState()
+    replaceSearchRoute({
+      keyword: keyword.value,
+      categoryId: categoryId.value,
+      tag: tagDraft.value
+    })
+  }
+
   async function ensureBlockedReady() {
     if (authed.value) {
       try {
@@ -152,25 +169,30 @@ export function useSearchPageState() {
 
   async function resolveSearchItems(data) {
     const baseItems = Array.isArray(data) ? data : []
-    let summaries = []
-    let users = {}
-    let likeCounts = {}
-
-    const [summaryResult] = await Promise.allSettled([
-      batchPostSummaries(baseItems.map((item) => item?.postId))
+    const baseHydrationIds = collectSearchHydrationIds(baseItems)
+    const [summaryResult, userResult, likeCountResult] = await Promise.allSettled([
+      batchPostSummaries(baseItems.map((item) => item?.postId)),
+      postMetaCache.ensureUserSummaries(baseHydrationIds.userIds),
+      postMetaCache.ensureLikeCounts(1, baseHydrationIds.postIds)
     ])
-    if (summaryResult.status === 'fulfilled') {
-      summaries = Array.isArray(summaryResult.value?.data) ? summaryResult.value.data : []
-    }
-
+    const summaries = summaryResult.status === 'fulfilled' && Array.isArray(summaryResult.value?.data)
+      ? summaryResult.value.data
+      : []
     const merged = applySearchSummaries(baseItems, summaries)
-    const { userIds, postIds } = collectSearchHydrationIds(merged)
-    const [userResult, likeCountResult] = await Promise.allSettled([
-      postMetaCache.ensureUserSummaries(userIds),
-      postMetaCache.ensureLikeCounts(1, postIds)
-    ])
-    if (userResult.status === 'fulfilled') users = userResult.value || {}
-    if (likeCountResult.status === 'fulfilled') likeCounts = likeCountResult.value || {}
+    const { userIds } = collectSearchHydrationIds(merged)
+    const baseUserIds = new Set(baseHydrationIds.userIds)
+    const extraUserIds = userIds.filter((id) => !baseUserIds.has(id))
+    let users = userResult.status === 'fulfilled' ? (userResult.value || {}) : {}
+    if (userResult.status !== 'fulfilled') {
+      try {
+        users = (await postMetaCache.ensureUserSummaries(userIds)) || {}
+      } catch {}
+    } else if (extraUserIds.length > 0) {
+      try {
+        users = { ...users, ...((await postMetaCache.ensureUserSummaries(extraUserIds)) || {}) }
+      } catch {}
+    }
+    const likeCounts = likeCountResult.status === 'fulfilled' ? (likeCountResult.value || {}) : {}
 
     return applySearchHydration(merged, { users, likeCounts })
   }
@@ -191,7 +213,7 @@ export function useSearchPageState() {
       await ensureBlockedReady()
 
       const { data } = await searchPosts({
-        keyword: keyword.value,
+        keyword: String(keyword.value || '').trim(),
         categoryId: normalizeOpaqueId(categoryId.value),
         tag: normalizeSearchTag(tagDraft.value),
         page: requestedPage,
@@ -221,30 +243,26 @@ export function useSearchPageState() {
   }
 
   async function submitSearch() {
-    replaceSearchRoute({
-      keyword: keyword.value,
-      categoryId: categoryId.value,
-      tag: tagDraft.value
-    })
+    applyCriteriaToRoute()
     await loadSearchPage(0)
   }
 
   async function changeCategory(value) {
     categoryId.value = normalizeOpaqueId(value)
-    replaceSearchRoute({ categoryId: categoryId.value })
+    applyCriteriaToRoute()
     await loadSearchPage(0)
   }
 
   async function commitTag(value = tagDraft.value) {
     tagDraft.value = normalizeSearchTag(value)
-    replaceSearchRoute({ tag: tagDraft.value })
+    applyCriteriaToRoute()
     await loadSearchPage(0)
   }
 
   async function clearFilters() {
     categoryId.value = ''
     tagDraft.value = ''
-    replaceSearchRoute({ categoryId: '', tag: '' })
+    applyCriteriaToRoute()
     await loadSearchPage(0)
   }
 

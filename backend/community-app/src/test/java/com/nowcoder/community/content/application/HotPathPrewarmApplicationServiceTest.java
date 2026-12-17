@@ -1,7 +1,6 @@
 package com.nowcoder.community.content.application;
 
 import com.nowcoder.community.content.application.HotPathPrewarmApplicationService.HotPathPrewarmResult;
-import com.nowcoder.community.content.application.result.PostDetailResult;
 import com.nowcoder.community.content.application.result.PostSummaryResult;
 import com.nowcoder.community.content.domain.model.Category;
 import com.nowcoder.community.content.domain.model.DiscussPost;
@@ -44,8 +43,8 @@ class HotPathPrewarmApplicationServiceTest {
         when(postRepository.listPosts(0, 2, PostContentRepository.ORDER_HOT, boardId, null)).thenReturn(List.of(boardPost));
         when(summaryLoader.prewarmCurrentPosts(List.of(globalPost))).thenReturn(List.of(globalSummary));
         when(summaryLoader.prewarmCurrentPosts(List.of(boardPost))).thenReturn(List.of(boardSummary));
-        when(postReadApplicationService.getPostDetail(null, globalPost.getId())).thenReturn(detail(globalPost.getId()));
-        when(postReadApplicationService.getPostDetail(null, boardPost.getId())).thenReturn(detail(boardPost.getId()));
+        when(postReadApplicationService.prewarmDetails(List.of(globalPost.getId(), boardPost.getId())))
+                .thenReturn(2);
         HotPathPrewarmApplicationService service = new HotPathPrewarmApplicationService(
                 postRepository,
                 categoryRepository,
@@ -63,12 +62,11 @@ class HotPathPrewarmApplicationServiceTest {
         assertThat(result.summaries()).isEqualTo(2);
         assertThat(result.details()).isEqualTo(2);
         verify(feedCache).writeRankVersion("hot-v2");
-        verify(feedCache).upsertGlobalHot(projectionOf(globalPost), "hot-v2", 7L, 3L);
-        verify(feedCache).upsertBoardHot(boardId, projectionOf(boardPost), "hot-v2", 7L, 3L);
+        verify(feedCache).upsertGlobalHotBatch(List.of(updateOf(globalPost)), "hot-v2");
+        verify(feedCache).upsertBoardHotBatch(boardId, List.of(updateOf(boardPost)), "hot-v2");
         verify(summaryLoader).prewarmCurrentPosts(List.of(globalPost));
         verify(summaryLoader).prewarmCurrentPosts(List.of(boardPost));
-        verify(postReadApplicationService).getPostDetail(null, globalPost.getId());
-        verify(postReadApplicationService).getPostDetail(null, boardPost.getId());
+        verify(postReadApplicationService).prewarmDetails(List.of(globalPost.getId(), boardPost.getId()));
     }
 
     private static HotPathSingleFlight loaderSingleFlight() {
@@ -91,6 +89,10 @@ class HotPathPrewarmApplicationServiceTest {
         post.setAggregateVersion(7L);
         post.setScoreVersion(3L);
         return post;
+    }
+
+    private static PostFeedCache.HotProjectionUpdate updateOf(DiscussPost post) {
+        return new PostFeedCache.HotProjectionUpdate(projectionOf(post), 7L, 3L);
     }
 
     private static PostFeedCache.HotProjectionEntry projectionOf(DiscussPost post) {
@@ -125,24 +127,4 @@ class HotPathPrewarmApplicationServiceTest {
         );
     }
 
-    private static PostDetailResult detail(UUID postId) {
-        return new PostDetailResult(
-                postId,
-                uuid(100),
-                "<title>",
-                List.of(),
-                0,
-                0,
-                new Date(1_000),
-                null,
-                0,
-                0,
-                0.0,
-                uuid(9),
-                List.of(),
-                0L,
-                false,
-                false
-        );
-    }
 }

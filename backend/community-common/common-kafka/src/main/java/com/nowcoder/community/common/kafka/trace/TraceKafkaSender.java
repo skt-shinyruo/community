@@ -39,4 +39,31 @@ public final class TraceKafkaSender {
             throw new IllegalStateException(errorContext + ": " + topic, e);
         }
     }
+
+    public static <K, V> CompletableFuture<Void> sendAsync(
+            KafkaTemplate<K, V> kafkaTemplate,
+            String topic,
+            K key,
+            V value,
+            String errorContext
+    ) {
+        CompletableFuture<SendResult<K, V>> future;
+        try {
+            future = send(kafkaTemplate, topic, key, value);
+        } catch (RuntimeException e) {
+            return CompletableFuture.failedFuture(new IllegalStateException(errorContext + ": " + topic, e));
+        }
+        if (future == null) {
+            return CompletableFuture.failedFuture(new IllegalStateException(errorContext + ": " + topic));
+        }
+        return future.handle((ignored, failure) -> {
+            if (failure == null) {
+                return null;
+            }
+            Throwable cause = failure instanceof CompletionException && failure.getCause() != null
+                    ? failure.getCause()
+                    : failure;
+            throw new CompletionException(new IllegalStateException(errorContext + ": " + topic, cause));
+        });
+    }
 }

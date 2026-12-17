@@ -13,8 +13,10 @@ import org.springframework.stereotype.Component;
 import org.springframework.transaction.annotation.Isolation;
 import org.springframework.transaction.annotation.Transactional;
 
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 import java.util.UUID;
 
 @Component
@@ -96,6 +98,74 @@ public class PostReadTransactionOperations {
                 ? List.of()
                 : safeList(postMediaAssetRepository.listByIds(assetIds));
         return new DetailSnapshot(post, blocks, tags, mediaAssets);
+    }
+
+    @Transactional(readOnly = true, isolation = Isolation.REPEATABLE_READ)
+    public Map<UUID, DetailSnapshot> getDetails(List<UUID> postIds) {
+        if (postIds == null || postIds.isEmpty()) {
+            return Map.of();
+        }
+        List<UUID> cleanIds = postIds.stream()
+                .filter(Objects::nonNull)
+                .distinct()
+                .limit(200)
+                .toList();
+        if (cleanIds.isEmpty()) {
+            return Map.of();
+        }
+        List<DiscussPost> posts = safeList(postContentRepository.listPostsByIds(cleanIds));
+        if (posts.isEmpty()) {
+            return Map.of();
+        }
+        List<UUID> foundIds = posts.stream()
+                .map(DiscussPost::getId)
+                .filter(Objects::nonNull)
+                .distinct()
+                .toList();
+        if (foundIds.isEmpty()) {
+            return Map.of();
+        }
+        Map<UUID, List<PostContentBlock>> blocksByPostId = safeMap(
+                postContentBlockRepository.listByPostIds(foundIds));
+        Map<UUID, List<String>> tagsByPostId = safeMap(
+                tagContentRepository.getTagsByPostIds(foundIds));
+        List<UUID> assetIds = blocksByPostId.values().stream()
+                .flatMap(List::stream)
+                .filter(Objects::nonNull)
+                .map(PostContentBlock::mediaAssetId)
+                .filter(Objects::nonNull)
+                .distinct()
+                .toList();
+        Map<UUID, PostMediaAsset> assetsById = new LinkedHashMap<>();
+        if (!assetIds.isEmpty()) {
+            for (PostMediaAsset asset : safeList(postMediaAssetRepository.listByIds(assetIds))) {
+                if (asset != null && asset.id() != null) {
+                    assetsById.putIfAbsent(asset.id(), asset);
+                }
+            }
+        }
+        Map<UUID, DetailSnapshot> snapshots = new LinkedHashMap<>();
+        for (DiscussPost post : posts) {
+            if (post == null || post.getId() == null || snapshots.containsKey(post.getId())) {
+                continue;
+            }
+            List<PostContentBlock> blocks = blocksByPostId.getOrDefault(post.getId(), List.of());
+            List<PostMediaAsset> mediaAssets = blocks.stream()
+                    .filter(Objects::nonNull)
+                    .map(PostContentBlock::mediaAssetId)
+                    .filter(Objects::nonNull)
+                    .distinct()
+                    .map(assetsById::get)
+                    .filter(Objects::nonNull)
+                    .toList();
+            snapshots.put(post.getId(), new DetailSnapshot(
+                    post,
+                    blocks,
+                    tagsByPostId.getOrDefault(post.getId(), List.of()),
+                    mediaAssets
+            ));
+        }
+        return snapshots;
     }
 
     @Transactional(readOnly = true, isolation = Isolation.REPEATABLE_READ)

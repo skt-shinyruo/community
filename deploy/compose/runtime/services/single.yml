@@ -13,7 +13,7 @@ services:
       SPRING_PROFILES_ACTIVE: "${SPRING_PROFILES_ACTIVE:-dev},json-logs"
       KAFKA_BOOTSTRAP_SERVERS: "${KAFKA_BOOTSTRAP_SERVERS:-kafka:9092}"
       DB_PRIMARY_HOST: "${DB_PRIMARY_HOST:-mysql}"
-      DB_URL: "jdbc:mysql://${DB_PRIMARY_HOST:-mysql}:3306/community?useUnicode=true&characterEncoding=utf8&serverTimezone=UTC&useSSL=false&allowPublicKeyRetrieval=true"
+      DB_URL: "jdbc:mysql://${DB_PRIMARY_HOST:-mysql}:3306/community?useUnicode=true&characterEncoding=utf8&serverTimezone=UTC&useSSL=false&allowPublicKeyRetrieval=true&rewriteBatchedStatements=true"
       SPRING_DATA_REDIS_HOST: "${SPRING_DATA_REDIS_HOST:-redis}"
       SPRING_DATA_REDIS_PORT: "${SPRING_DATA_REDIS_PORT:-6379}"
       ELASTICSEARCH_URIS: "${ELASTICSEARCH_URIS:-http://elasticsearch:9200}"
@@ -49,7 +49,7 @@ services:
       service: community-oss-policy
     environment:
       <<: *runtime-single-environment
-      OSS_DB_URL: "jdbc:mysql://${DB_PRIMARY_HOST:-mysql}:3306/community_oss?useUnicode=true&characterEncoding=utf8&serverTimezone=UTC&useSSL=false&allowPublicKeyRetrieval=true"
+      OSS_DB_URL: "jdbc:mysql://${DB_PRIMARY_HOST:-mysql}:3306/community_oss?useUnicode=true&characterEncoding=utf8&serverTimezone=UTC&useSSL=false&allowPublicKeyRetrieval=true&rewriteBatchedStatements=true"
     depends_on:
       community-db-user-bootstrap:
         condition: service_completed_successfully
@@ -130,7 +130,7 @@ services:
       <<: *runtime-single-environment
       KAFKA_BOOTSTRAP_SERVERS: "${KAFKA_BOOTSTRAP_SERVERS:-kafka:9092}"
       IM_CORE_DB_PRIMARY_HOST: "${IM_CORE_DB_PRIMARY_HOST:-mysql}"
-      IM_CORE_DB_URL: "jdbc:mysql://${IM_CORE_DB_PRIMARY_HOST:-mysql}:3306/im_core?useUnicode=true&characterEncoding=utf8&serverTimezone=UTC&useSSL=false&allowPublicKeyRetrieval=true"
+      IM_CORE_DB_URL: "jdbc:mysql://${IM_CORE_DB_PRIMARY_HOST:-mysql}:3306/im_core?useUnicode=true&characterEncoding=utf8&serverTimezone=UTC&useSSL=false&allowPublicKeyRetrieval=true&rewriteBatchedStatements=true"
     depends_on:
       nacos-db-bootstrap:
         condition: service_completed_successfully

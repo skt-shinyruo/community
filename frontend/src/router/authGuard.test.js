@@ -108,4 +108,23 @@ describe('authGuard', () => {
     const result = await authGuard(to)
     expect(result).toBeUndefined()
   })
+
+  it('should await session restore once for the first public route when bootstrap is possible', async () => {
+    vi.mocked(shouldBootstrapSession).mockReturnValue(true)
+    vi.mocked(ensureSessionReady).mockResolvedValue({ state: 'anonymous' })
+
+    const result = await authGuard({ name: 'posts', fullPath: '/', meta: {} })
+    const second = await authGuard({ name: 'search', fullPath: '/search', meta: {} })
+
+    expect(result).toBeUndefined()
+    expect(second).toBeUndefined()
+    expect(ensureSessionReady).toHaveBeenCalledTimes(1)
+  })
+
+  it('should not await session restore for public routes when bootstrap is not possible', async () => {
+    const result = await authGuard({ name: 'posts', fullPath: '/', meta: {} })
+
+    expect(result).toBeUndefined()
+    expect(ensureSessionReady).not.toHaveBeenCalled()
+  })
 })

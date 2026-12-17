@@ -9,6 +9,7 @@ import org.springframework.jdbc.datasource.embedded.EmbeddedDatabaseBuilder;
 import org.springframework.jdbc.datasource.embedded.EmbeddedDatabaseType;
 
 import java.time.Instant;
+import java.util.List;
 import java.util.UUID;
 
 import static org.assertj.core.api.Assertions.assertThat;
@@ -79,6 +80,19 @@ class JdbcOutboxLeaseFencingTest {
         assertStatus("active-success", OutboxEventStatus.SUCCEEDED, 0);
         assertStatus("active-retry", OutboxEventStatus.PENDING, 1);
         assertStatus("active-dead", OutboxEventStatus.DEAD, 0);
+    }
+
+    @Test
+    void enqueueBatchShouldInsertAllDraftsInOneBatchWithTraceMetadata() {
+        int inserted = store.enqueueBatch(List.of(
+                new JdbcOutboxEventStore.OutboxEventDraft("batch-1", "content.events", "key-1", "{\"n\":1}"),
+                new JdbcOutboxEventStore.OutboxEventDraft("batch-2", "content.events", "key-2", "{\"n\":2}")
+        ));
+
+        assertThat(inserted).isEqualTo(2);
+        assertThat(store.findDuePending(10, Instant.parse("2026-08-04T03:00:00Z")))
+                .extracting(OutboxEvent::eventId)
+                .containsExactlyInAnyOrder("batch-1", "batch-2");
     }
 
     @Test
@@ -161,6 +175,52 @@ class JdbcOutboxLeaseFencingTest {
         assertThat(store.recoverExpiredLeases(deadline, 2)).isEqualTo(1);
         assertStatusCount(OutboxEventStatus.PENDING, 5);
         assertStatusCount(OutboxEventStatus.PROCESSING, 0);
+    }
+
+    @Test
+    void batchClaimAndSuccessShouldReloadClaimedRowsAndAcknowledgeThem() {
+        Instant claimedAt = Instant.parse("2026-08-04T06:00:00Z");
+        Instant leaseDeadline = claimedAt.plusSeconds(30);
+        assertThat(store.enqueue("batch-claim-1", "projection.points", "1", "{}")).isTrue();
+        assertThat(store.enqueue("batch-claim-2", "projection.points", "2", "{}")).isTrue();
+
+        List<OutboxEvent> due = store.findDuePending(10, claimedAt);
+        List<JdbcOutboxEventStore.ClaimedOutboxEvent> claimed = store.claimDueBatch(
+                due.stream().map(OutboxEvent::id).toList(),
+                leaseDeadline,
+                claimedAt
+        );
+
+        assertThat(claimed).extracting(claim -> claim.event().eventId())
+                .containsExactlyInAnyOrder("batch-claim-1", "batch-claim-2");
+        assertStatus("batch-claim-1", OutboxEventStatus.PROCESSING, 0);
+        assertStatus("batch-claim-2", OutboxEventStatus.PROCESSING, 0);
+
+        List<OutboxLease> leases = claimed.stream().map(JdbcOutboxEventStore.ClaimedOutboxEvent::lease).toList();
+        assertThat(store.markSucceededBatch(leases, claimedAt.plusSeconds(1))).isEmpty();
+        assertStatusCount(OutboxEventStatus.SUCCEEDED, 2);
+    }
+
+    @Test
+    void batchSuccessShouldFenceExpiredLeasesWithoutAcknowledgingThem() {
+        Instant claimedAt = Instant.parse("2026-08-04T06:10:00Z");
+        Instant leaseDeadline = claimedAt.plusSeconds(30);
+        assertThat(store.enqueue("batch-expired-1", "projection.points", "1", "{}")).isTrue();
+        assertThat(store.enqueue("batch-expired-2", "projection.points", "2", "{}")).isTrue();
+
+        List<OutboxEvent> due = store.findDuePending(10, claimedAt);
+        List<JdbcOutboxEventStore.ClaimedOutboxEvent> claimed = store.claimDueBatch(
+                due.stream().map(OutboxEvent::id).toList(),
+                leaseDeadline,
+                claimedAt
+        );
+        List<OutboxLease> leases = claimed.stream().map(JdbcOutboxEventStore.ClaimedOutboxEvent::lease).toList();
+
+        assertThat(store.markSucceededBatch(leases, leaseDeadline))
+                .containsExactlyInAnyOrderElementsOf(leases);
+        assertStatusCount(OutboxEventStatus.PROCESSING, 2);
+        assertThat(store.recoverExpiredLeases(leaseDeadline)).isEqualTo(2);
+        assertStatusCount(OutboxEventStatus.PENDING, 2);
     }
 
     private OutboxLease enqueueAndClaim(String eventId, Instant claimedAt, Instant leaseDeadline) {

@@ -99,11 +99,21 @@ class TaskProgressApplicationServiceUnitTest {
                         UserTaskProgressRepository.CreateStatus.ALREADY_EXISTS,
                         locked
                 ));
-        when(userTaskProgressRepository.findByUserTaskAndPeriodForUpdate(userId, "DAILY_POST", "2026-03-22")).thenReturn(locked);
+        when(userTaskProgressRepository.findByUserTaskAndPeriodForUpdate(userId, "DAILY_POST", "2026-03-22"))
+                .thenReturn(null, locked);
 
         service.triggerPostPublished(new TriggerPostPublishedCommand(
                 postId, userId, Instant.parse("2026-03-22T00:00:00Z")));
 
+        verify(userTaskProgressRepository).create(
+                any(UUID.class),
+                eq(userId),
+                eq("DAILY_POST"),
+                eq("2026-03-22"),
+                eq(1),
+                eq("IN_PROGRESS"),
+                isNull()
+        );
         verify(walletRewardService).issue("task:" + userId + ":DAILY_POST:2026-03-22", userId, 1L, "DAILY_POST");
         verify(userTaskProgressRepository).updateProgress(any(UUID.class), anyInt(), anyString(), any(), any(), anyString(), anyString());
     }

@@ -7,6 +7,8 @@ import com.nowcoder.community.im.application.ImPolicyEventDispatchApplicationSer
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Component;
 
+import java.util.concurrent.CompletableFuture;
+
 @Component
 public class ImPolicyKafkaOutboxHandler implements OutboxHandler {
 
@@ -29,6 +31,15 @@ public class ImPolicyKafkaOutboxHandler implements OutboxHandler {
     @Override
     public void handle(OutboxEvent event) {
         applicationService.dispatch(new DispatchImPolicyEventCommand(
+                event == null ? null : event.eventId(),
+                event == null ? null : event.eventKey(),
+                event == null ? null : event.payload()
+        ));
+    }
+
+    @Override
+    public CompletableFuture<Void> handleAsync(OutboxEvent event) {
+        return applicationService.dispatchAsync(new DispatchImPolicyEventCommand(
                 event == null ? null : event.eventId(),
                 event == null ? null : event.eventKey(),
                 event == null ? null : event.payload()

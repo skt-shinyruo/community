@@ -20,6 +20,10 @@ public interface CommentContentRepository {
             int limit
     );
 
+    List<Comment> listRootCommentCandidates(UUID postId, int limit);
+
+    List<Comment> listRootCommentsByIds(List<UUID> commentIds);
+
     List<Comment> listRepliesAfter(UUID rootCommentId, Date boundaryTime, UUID boundaryId, int limit);
 
     List<Comment> listRecentCommentsByUser(UUID userId, int page, int size);
@@ -29,6 +33,8 @@ public interface CommentContentRepository {
     Comment getByIdAllowDeleted(UUID commentId);
 
     void assertCommentBelongsToPost(UUID postId, UUID commentId);
+
+    Map<UUID, Integer> countActiveRepliesByRootIds(List<UUID> rootCommentIds);
 
     Map<UUID, Comment> getLatestPostActivitiesByPostIds(List<UUID> postIds);
 }

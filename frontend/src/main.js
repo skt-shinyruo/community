@@ -10,9 +10,10 @@ const app = createApp(App)
 const pinia = createPinia()
 
 app.use(pinia)
-app.use(router)
 
 // 初始化 UI 偏好（theme/density/sidebar），尽早应用到 <html> 上。
 useUiStore(pinia).init()
 
+// 应用壳立即挂载；首屏会话恢复由路由守卫等待，避免白屏。
+app.use(router)
 app.mount('#app')

@@ -10,10 +10,16 @@ import org.springframework.util.StringUtils;
 
 import java.sql.ResultSet;
 import java.sql.SQLException;
+import java.sql.Statement;
 import java.sql.Timestamp;
 import java.time.Instant;
+import java.util.ArrayList;
+import java.util.HashMap;
+import java.util.HashSet;
 import java.util.List;
+import java.util.Map;
 import java.util.Optional;
+import java.util.Set;
 import java.util.UUID;
 
 /**
@@ -40,10 +46,11 @@ public class JdbcOutboxEventStore {
     }
 
     public boolean enqueue(String eventId, String topic, String eventKey, String payload) {
-        String eid = normalize(eventId, "eventId");
-        String t = normalize(topic, "topic");
-        String k = normalize(eventKey, "eventKey");
-        String p = payload == null ? "" : payload;
+        OutboxEventDraft draft = new OutboxEventDraft(eventId, topic, eventKey, payload);
+        String eid = normalize(draft.eventId(), "eventId");
+        String t = normalize(draft.topic(), "topic");
+        String k = normalize(draft.eventKey(), "eventKey");
+        String p = draft.payload() == null ? "" : draft.payload();
         UUID id = idGenerator.next();
         TraceContextSnapshot trace = TraceContextSnapshot.currentOrNew();
 
@@ -65,6 +72,53 @@ public class JdbcOutboxEventStore {
         } catch (DuplicateKeyException e) {
             return false;
         }
+    }
+
+    /**
+     * Enqueues a batch of new outbox rows in one JDBC batch. Duplicate event ids are
+     * rejected by the database and fail the caller transaction instead of being silently dropped.
+     */
+    public int enqueueBatch(List<OutboxEventDraft> drafts) {
+        if (drafts == null || drafts.isEmpty()) {
+            return 0;
+        }
+        TraceContextSnapshot trace = TraceContextSnapshot.currentOrNew();
+        List<Object[]> rows = new java.util.ArrayList<>(drafts.size());
+        for (OutboxEventDraft draft : drafts) {
+            if (draft == null) {
+                continue;
+            }
+            String eventId = normalize(draft.eventId(), "eventId");
+            String topic = normalize(draft.topic(), "topic");
+            String eventKey = normalize(draft.eventKey(), "eventKey");
+            String payload = draft.payload() == null ? "" : draft.payload();
+            rows.add(new Object[]{
+                    BinaryUuidCodec.toBytes(idGenerator.next()),
+                    eventId,
+                    topic,
+                    eventKey,
+                    payload,
+                    OutboxEventStatus.PENDING,
+                    trace.traceId(),
+                    trace.traceparent()
+            });
+        }
+        if (rows.isEmpty()) {
+            return 0;
+        }
+        jdbcTemplate.batchUpdate(
+                "insert into outbox_event(id, event_id, topic, event_key, payload, status, lease_token, " +
+                        "processing_lease_until, retry_count, next_retry_at, last_error, trace_id, traceparent) " +
+                        "values (?, ?, ?, ?, ?, ?, null, null, 0, null, null, ?, ?)",
+                rows
+        );
+        return rows.size();
+    }
+
+    public record OutboxEventDraft(String eventId, String topic, String eventKey, String payload) {
+    }
+
+    public record ClaimedOutboxEvent(OutboxEvent event, OutboxLease lease) {
     }
 
     /**
@@ -144,6 +198,76 @@ public class JdbcOutboxEventStore {
     }
 
     /**
+     * Claims due rows with one JDBC batch and reloads the freshly claimed snapshots
+     * in a single query. Rows won by another worker are omitted from the result.
+     */
+    public List<ClaimedOutboxEvent> claimDueBatch(List<UUID> candidateIds, Instant leaseUntil, Instant now) {
+        if (candidateIds == null || candidateIds.isEmpty()) {
+            return List.of();
+        }
+        Timestamp leaseTs = Timestamp.from(leaseUntil == null ? Instant.now().plusSeconds(30) : leaseUntil);
+        Timestamp nowTs = Timestamp.from(now == null ? Instant.now() : now);
+        List<PendingClaim> pending = new ArrayList<>(candidateIds.size());
+        List<Object[]> updates = new ArrayList<>(candidateIds.size());
+        for (UUID id : candidateIds) {
+            if (id == null) {
+                continue;
+            }
+            UUID token = idGenerator.next();
+            pending.add(new PendingClaim(id, token));
+            updates.add(new Object[]{
+                    OutboxEventStatus.PROCESSING,
+                    BinaryUuidCodec.toBytes(token),
+                    leaseTs,
+                    nowTs,
+                    BinaryUuidCodec.toBytes(id),
+                    OutboxEventStatus.PENDING,
+                    nowTs
+            });
+        }
+        if (updates.isEmpty()) {
+            return List.of();
+        }
+        jdbcTemplate.batchUpdate(
+                "update outbox_event set status = ?, lease_token = ?, processing_lease_until = ?, " +
+                        "next_retry_at = null, updated_at = ? where id = ? and status = ? " +
+                        "and (next_retry_at is null or next_retry_at <= ?)",
+                updates
+        );
+        Map<UUID, OutboxEvent> eventsByToken = new HashMap<>();
+        List<Object> queryArgs = new ArrayList<>(pending.size() + 1);
+        queryArgs.add(OutboxEventStatus.PROCESSING);
+        StringBuilder placeholders = new StringBuilder();
+        for (int i = 0; i < pending.size(); i++) {
+            if (i > 0) {
+                placeholders.append(',');
+            }
+            placeholders.append('?');
+            queryArgs.add(BinaryUuidCodec.toBytes(pending.get(i).token()));
+        }
+        jdbcTemplate.query(
+                "select lease_token, id, event_id, topic, event_key, payload, status, retry_count, " +
+                        "next_retry_at, last_error, trace_id, traceparent from outbox_event " +
+                        "where status = ? and lease_token in (" + placeholders + ")",
+                rs -> {
+                    UUID token = BinaryUuidCodec.fromBytes(rs.getBytes("lease_token"));
+                    if (token != null) {
+                        eventsByToken.put(token, mapRow(rs));
+                    }
+                },
+                queryArgs.toArray()
+        );
+        List<ClaimedOutboxEvent> claimed = new ArrayList<>(pending.size());
+        for (PendingClaim claim : pending) {
+            OutboxEvent event = eventsByToken.get(claim.token());
+            if (event != null) {
+                claimed.add(new ClaimedOutboxEvent(event, new OutboxLease(claim.rowId(), claim.token())));
+            }
+        }
+        return claimed;
+    }
+
+    /**
      * Extends an active lease while preserving token fencing.
      *
      * <p>An expired lease cannot be resurrected: once the deadline is reached, only the
@@ -188,6 +312,81 @@ public class JdbcOutboxEventStore {
                 nowTs
         );
         return updated == 1;
+    }
+
+    /**
+     * Marks all fenced leases successful in one JDBC batch and returns the leases
+     * that were not acknowledged (typically because they expired or changed owner).
+     */
+    public List<OutboxLease> markSucceededBatch(List<OutboxLease> leases, Instant now) {
+        if (leases == null || leases.isEmpty()) {
+            return List.of();
+        }
+        Timestamp nowTs = Timestamp.from(now == null ? Instant.now() : now);
+        List<OutboxLease> candidates = new ArrayList<>(leases.size());
+        List<Object[]> updates = new ArrayList<>(leases.size());
+        for (OutboxLease lease : leases) {
+            if (lease == null || lease.rowId() == null || lease.token() == null) {
+                continue;
+            }
+            candidates.add(lease);
+            updates.add(new Object[]{
+                    OutboxEventStatus.SUCCEEDED,
+                    nowTs,
+                    BinaryUuidCodec.toBytes(lease.rowId()),
+                    OutboxEventStatus.PROCESSING,
+                    BinaryUuidCodec.toBytes(lease.token()),
+                    nowTs
+            });
+        }
+        if (updates.isEmpty()) {
+            return List.of();
+        }
+        int[] counts = jdbcTemplate.batchUpdate(
+                "update outbox_event set status = ?, payload = '', lease_token = null, processing_lease_until = null, " +
+                        "next_retry_at = null, last_error = null, updated_at = ? " +
+                        "where id = ? and status = ? and lease_token = ? and processing_lease_until > ?",
+                updates
+        );
+        List<OutboxLease> lost = new ArrayList<>();
+        List<OutboxLease> uncertain = new ArrayList<>();
+        for (int i = 0; i < candidates.size(); i++) {
+            int count = counts != null && i < counts.length ? counts[i] : Statement.SUCCESS_NO_INFO;
+            if (count == 0 || count == Statement.EXECUTE_FAILED) {
+                lost.add(candidates.get(i));
+            } else if (count != 1) {
+                uncertain.add(candidates.get(i));
+            }
+        }
+        if (!uncertain.isEmpty()) {
+            List<Object> queryArgs = new ArrayList<>(uncertain.size() + 1);
+            queryArgs.add(OutboxEventStatus.PROCESSING);
+            StringBuilder placeholders = new StringBuilder();
+            for (int i = 0; i < uncertain.size(); i++) {
+                if (i > 0) {
+                    placeholders.append(',');
+                }
+                placeholders.append('?');
+                queryArgs.add(BinaryUuidCodec.toBytes(uncertain.get(i).token()));
+            }
+            Set<UUID> stillHeld = new HashSet<>();
+            jdbcTemplate.query(
+                    "select lease_token from outbox_event where status = ? and lease_token in (" + placeholders + ")",
+                    rs -> {
+                        UUID token = BinaryUuidCodec.fromBytes(rs.getBytes("lease_token"));
+                        if (token != null) {
+                            stillHeld.add(token);
+                        }
+                    },
+                    queryArgs.toArray()
+            );
+            for (OutboxLease lease : uncertain) {
+                if (stillHeld.contains(lease.token())) {
+                    lost.add(lease);
+                }
+            }
+        }
+        return lost;
     }
 
     public boolean markDead(OutboxLease lease, Instant now, String lastError) {
@@ -364,27 +563,29 @@ public class JdbcOutboxEventStore {
     }
 
     private static RowMapper<OutboxEvent> rowMapper() {
-        return new RowMapper<>() {
-            @Override
-            public OutboxEvent mapRow(ResultSet rs, int rowNum) throws SQLException {
-                Timestamp nextRetryAt = rs.getTimestamp("next_retry_at");
-                return new OutboxEvent(
-                        BinaryUuidCodec.fromBytes(rs.getBytes("id")),
-                        rs.getString("event_id"),
-                        rs.getString("topic"),
-                        rs.getString("event_key"),
-                        rs.getString("payload"),
-                        rs.getString("status"),
-                        rs.getInt("retry_count"),
-                        nextRetryAt == null ? null : nextRetryAt.toInstant(),
-                        rs.getString("last_error"),
-                        rs.getString("trace_id"),
-                        rs.getString("traceparent")
-                );
-            }
-        };
+        return (rs, rowNum) -> mapRow(rs);
+    }
+
+    private static OutboxEvent mapRow(ResultSet rs) throws SQLException {
+        Timestamp nextRetryAt = rs.getTimestamp("next_retry_at");
+        return new OutboxEvent(
+                BinaryUuidCodec.fromBytes(rs.getBytes("id")),
+                rs.getString("event_id"),
+                rs.getString("topic"),
+                rs.getString("event_key"),
+                rs.getString("payload"),
+                rs.getString("status"),
+                rs.getInt("retry_count"),
+                nextRetryAt == null ? null : nextRetryAt.toInstant(),
+                rs.getString("last_error"),
+                rs.getString("trace_id"),
+                rs.getString("traceparent")
+        );
     }
 
     private record ExpiredLeaseCandidate(UUID rowId, UUID token, Timestamp deadline) {
+    }
+
+    private record PendingClaim(UUID rowId, UUID token) {
     }
 }

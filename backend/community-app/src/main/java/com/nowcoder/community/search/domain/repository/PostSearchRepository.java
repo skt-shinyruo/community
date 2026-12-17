@@ -13,5 +13,7 @@ public interface PostSearchRepository {
 
     void tombstone(UUID postId, long aggregateVersion);
 
+    void updateScore(UUID postId, long aggregateVersion, long scoreVersion, double score);
+
     List<PostSearchHit> search(PostSearchQuery query);
 }

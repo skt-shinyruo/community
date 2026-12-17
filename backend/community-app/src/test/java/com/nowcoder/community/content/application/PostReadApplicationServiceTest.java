@@ -26,10 +26,16 @@ import com.nowcoder.community.content.application.ContentTextCodec;
 import com.nowcoder.community.content.infrastructure.text.SpringHtmlContentTextCodec;
 import org.junit.jupiter.api.Test;
 
+import java.time.Instant;
 import java.util.Date;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import java.util.concurrent.Future;
+import java.util.concurrent.TimeUnit;
 
 import static com.nowcoder.community.content.support.CommentTestBuilder.aComment;
 import static com.nowcoder.community.support.TestUuids.uuid;
@@ -41,6 +47,8 @@ import static org.mockito.ArgumentMatchers.argThat;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.times;
+import static org.mockito.Mockito.timeout;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
@@ -136,7 +144,7 @@ class PostReadApplicationServiceTest {
         when(postService.getById(postId)).thenReturn(post);
         when(blockRepository.listByPostId(postId)).thenReturn(List.of(paragraphBlock(postId, "&lt;body&gt;")));
         when(tagService.getTagsByPostIds(List.of(postId))).thenReturn(Map.of(postId, List.of("java", "spring")));
-        when(postCounterApplicationService.read(postId)).thenReturn(new PostCounterSnapshot(postId, 3L, 9L, 5L, 2L, 12.5));
+        when(postCounterApplicationService.readForDetail(postId)).thenReturn(new PostCounterSnapshot(postId, 3L, 9L, 5L, 2L, 12.5));
         when(likeQueryService.isLiked(currentUserId, EntityTypes.POST, postId)).thenReturn(true);
         when(bookmarkService.hasBookmarked(currentUserId, postId)).thenReturn(true);
 
@@ -215,7 +223,7 @@ class PostReadApplicationServiceTest {
         UUID postId = uuid(102);
 
         when(postDetailCache.get(postId)).thenReturn(detail(postId));
-        when(postCounterApplicationService.read(postId)).thenReturn(new PostCounterSnapshot(postId, 15L, 9L, 7L, 0L, 33.5));
+        when(postCounterApplicationService.readForDetail(postId)).thenReturn(new PostCounterSnapshot(postId, 15L, 9L, 7L, 0L, 33.5));
 
         PostReadApplicationService service = service(
                 postService,
@@ -235,7 +243,7 @@ class PostReadApplicationServiceTest {
         assertThat(result.likeCount()).isEqualTo(9L);
         assertThat(result.commentCount()).isEqualTo(7);
         assertThat(result.score()).isEqualTo(33.5);
-        verify(postCounterApplicationService).read(postId);
+        verify(postCounterApplicationService).readForDetail(postId);
         verifyNoInteractions(postService, blockRepository, tagService, likeQueryService, bookmarkService);
     }
 
@@ -296,7 +304,7 @@ class PostReadApplicationServiceTest {
         UUID postId = uuid(103);
 
         when(postDetailCache.get(postId)).thenReturn(detail(postId));
-        when(postCounterApplicationService.read(postId))
+        when(postCounterApplicationService.readForDetail(postId))
                 .thenReturn(new PostCounterSnapshot(postId, 0L, 1L, 1L, 0L, 10.0))
                 .thenReturn(new PostCounterSnapshot(postId, 0L, 2L, 2L, 1L, 20.0));
         when(likeQueryService.isLiked(currentUserId, EntityTypes.POST, postId)).thenReturn(false, true);
@@ -393,6 +401,50 @@ class PostReadApplicationServiceTest {
     }
 
     @Test
+    void viewPostDetailShouldReuseCounterSnapshotForViewRecording() {
+        PostContentRepository postService = mock(PostContentRepository.class);
+        CommentContentRepository commentService = mock(CommentContentRepository.class);
+        SocialLikeQueryApi likeQueryService = mock(SocialLikeQueryApi.class);
+        TagContentRepository tagService = mock(TagContentRepository.class);
+        BookmarkRepository bookmarkService = mock(BookmarkRepository.class);
+        SubscriptionRepository subscriptionService = mock(SubscriptionRepository.class);
+        PostContentBlockRepository blockRepository = mock(PostContentBlockRepository.class);
+        PostMediaAssetRepository mediaAssetRepository = mock(PostMediaAssetRepository.class);
+        PostDetailCache postDetailCache = mock(PostDetailCache.class);
+        PostCounterApplicationService postCounterApplicationService = mock(PostCounterApplicationService.class);
+        UUID postId = uuid(101);
+        Instant viewedAt = Instant.parse("2026-07-06T10:00:00Z");
+        PostCounterSnapshot counters = new PostCounterSnapshot(postId, 12L, 3L, 4L, 5L, 6.0, 9L);
+
+        when(postDetailCache.get(postId)).thenReturn(detail(postId));
+        when(postCounterApplicationService.readForDetail(postId)).thenReturn(counters);
+        PostReadApplicationService service = service(
+                postService,
+                commentService,
+                likeQueryService,
+                tagService,
+                bookmarkService,
+                subscriptionService,
+                blockRepository,
+                mediaAssetRepository,
+                postDetailCache,
+                postCounterApplicationService
+        );
+
+        PostDetailResult result = service.viewPostDetail(null, postId, "anon:198.51.100.1|test-agent", viewedAt);
+
+        assertThat(result.id()).isEqualTo(postId);
+        verify(postCounterApplicationService).recordView(
+                new PostCounterApplicationService.RecordPostViewCommand(
+                        postId,
+                        "anon:198.51.100.1|test-agent",
+                        viewedAt
+                ),
+                counters
+        );
+    }
+
+    @Test
     void getPostDetailShouldLoadShellThroughSingleFlightOnCacheMiss() {
         PostContentRepository postService = mock(PostContentRepository.class);
         CommentContentRepository commentService = mock(CommentContentRepository.class);
@@ -423,7 +475,7 @@ class PostReadApplicationServiceTest {
         when(postService.getById(postId)).thenReturn(post);
         when(blockRepository.listByPostId(postId)).thenReturn(List.of(paragraphBlock(postId, "&lt;body&gt;")));
         when(tagService.getTagsByPostIds(List.of(postId))).thenReturn(Map.of(postId, List.of("java")));
-        when(postCounterApplicationService.read(postId)).thenReturn(PostCounterSnapshot.empty());
+        when(postCounterApplicationService.readForDetail(postId)).thenReturn(PostCounterSnapshot.empty());
 
         PostReadApplicationService service = service(
                 postService,
@@ -443,6 +495,115 @@ class PostReadApplicationServiceTest {
 
         assertThat(result.id()).isEqualTo(postId);
         verify(singleFlight).execute(eq("post_detail"), eq(postId.toString()), any(), any(), any());
+    }
+
+    @Test
+    void concurrentDetailCacheMissesShouldCoalesceToOneDataSourceLoad() throws Exception {
+        PostContentRepository postService = mock(PostContentRepository.class);
+        CommentContentRepository commentService = mock(CommentContentRepository.class);
+        SocialLikeQueryApi likeQueryService = mock(SocialLikeQueryApi.class);
+        TagContentRepository tagService = mock(TagContentRepository.class);
+        BookmarkRepository bookmarkService = mock(BookmarkRepository.class);
+        SubscriptionRepository subscriptionService = mock(SubscriptionRepository.class);
+        PostContentBlockRepository blockRepository = mock(PostContentBlockRepository.class);
+        PostMediaAssetRepository mediaAssetRepository = mock(PostMediaAssetRepository.class);
+        PostDetailCache postDetailCache = mock(PostDetailCache.class);
+        PostCounterApplicationService postCounterApplicationService = mock(PostCounterApplicationService.class);
+        UUID postId = uuid(11);
+        DiscussPost post = new DiscussPost();
+        post.setId(postId);
+        post.setUserId(uuid(8));
+        post.setTitle("&lt;title&gt;");
+        post.setCreateTime(new Date(1_000));
+        post.setAggregateVersion(7L);
+        CountDownLatch loadStarted = new CountDownLatch(1);
+        CountDownLatch allowLoad = new CountDownLatch(1);
+
+        when(postDetailCache.get(postId)).thenReturn(null);
+        when(postService.getById(postId)).thenAnswer(invocation -> {
+            loadStarted.countDown();
+            assertThat(allowLoad.await(5, TimeUnit.SECONDS)).isTrue();
+            return post;
+        });
+        when(blockRepository.listByPostId(postId)).thenReturn(List.of());
+        when(tagService.getTagsByPostIds(List.of(postId))).thenReturn(Map.of(postId, List.of()));
+        when(postCounterApplicationService.readForDetail(postId)).thenReturn(PostCounterSnapshot.empty());
+        PostReadApplicationService service = service(
+                postService,
+                commentService,
+                likeQueryService,
+                tagService,
+                bookmarkService,
+                subscriptionService,
+                blockRepository,
+                mediaAssetRepository,
+                postDetailCache,
+                postCounterApplicationService
+        );
+        ExecutorService executor = Executors.newFixedThreadPool(2);
+        try {
+            Future<PostDetailResult> first = executor.submit(() -> service.getPostDetail(null, postId));
+            assertThat(loadStarted.await(5, TimeUnit.SECONDS)).isTrue();
+            Future<PostDetailResult> second = executor.submit(() -> service.getPostDetail(null, postId));
+            verify(postDetailCache, timeout(2_000).times(2)).get(postId);
+            allowLoad.countDown();
+
+            assertThat(first.get(5, TimeUnit.SECONDS).id()).isEqualTo(postId);
+            assertThat(second.get(5, TimeUnit.SECONDS).id()).isEqualTo(postId);
+            verify(postService, times(1)).getById(postId);
+            verify(postDetailCache, times(1)).put(eq(postId), any(PostDetailResult.class), eq(7L));
+        } finally {
+            allowLoad.countDown();
+            executor.shutdownNow();
+        }
+    }
+
+    @Test
+    void prewarmDetailsShouldBatchReadsAndWriteEachDetailCache() {
+        PostContentRepository postService = mock(PostContentRepository.class);
+        CommentContentRepository commentService = mock(CommentContentRepository.class);
+        SocialLikeQueryApi likeQueryService = mock(SocialLikeQueryApi.class);
+        TagContentRepository tagService = mock(TagContentRepository.class);
+        BookmarkRepository bookmarkService = mock(BookmarkRepository.class);
+        SubscriptionRepository subscriptionService = mock(SubscriptionRepository.class);
+        PostContentBlockRepository blockRepository = mock(PostContentBlockRepository.class);
+        PostMediaAssetRepository mediaAssetRepository = mock(PostMediaAssetRepository.class);
+        PostDetailCache postDetailCache = mock(PostDetailCache.class);
+        UUID firstPostId = uuid(12);
+        UUID secondPostId = uuid(13);
+        DiscussPost first = new DiscussPost();
+        first.setId(firstPostId);
+        first.setUserId(uuid(8));
+        first.setTitle("&lt;first&gt;");
+        first.setAggregateVersion(7L);
+        DiscussPost second = new DiscussPost();
+        second.setId(secondPostId);
+        second.setUserId(uuid(8));
+        second.setTitle("&lt;second&gt;");
+        second.setAggregateVersion(8L);
+
+        when(postService.listPostsByIds(List.of(firstPostId, secondPostId))).thenReturn(List.of(first, second));
+        when(blockRepository.listByPostIds(List.of(firstPostId, secondPostId))).thenReturn(Map.of());
+        when(tagService.getTagsByPostIds(List.of(firstPostId, secondPostId))).thenReturn(Map.of());
+        PostReadApplicationService service = service(
+                postService,
+                commentService,
+                likeQueryService,
+                tagService,
+                bookmarkService,
+                subscriptionService,
+                blockRepository,
+                mediaAssetRepository,
+                postDetailCache
+        );
+
+        int warmed = service.prewarmDetails(List.of(firstPostId, secondPostId));
+
+        assertThat(warmed).isEqualTo(2);
+        verify(postService).listPostsByIds(List.of(firstPostId, secondPostId));
+        verify(postService, never()).getById(any());
+        verify(postDetailCache).put(eq(firstPostId), any(PostDetailResult.class), eq(7L));
+        verify(postDetailCache).put(eq(secondPostId), any(PostDetailResult.class), eq(8L));
     }
 
     @Test
@@ -467,7 +628,7 @@ class PostReadApplicationServiceTest {
         when(postService.getById(postId)).thenReturn(post);
         when(blockRepository.listByPostId(postId)).thenReturn(List.of(paragraphBlock(postId, "&lt;body&gt;")));
         when(tagService.getTagsByPostIds(List.of(postId))).thenReturn(Map.of(postId, List.of("java", "spring")));
-        when(postCounterApplicationService.read(postId)).thenReturn(new PostCounterSnapshot(postId, 3L, 9L, 7L, 0L, 33.5));
+        when(postCounterApplicationService.readForDetail(postId)).thenReturn(new PostCounterSnapshot(postId, 3L, 9L, 7L, 0L, 33.5));
         when(likeQueryService.isLiked(currentUserId, EntityTypes.POST, postId)).thenReturn(true);
         when(bookmarkService.hasBookmarked(currentUserId, postId)).thenReturn(true);
         PostReadApplicationService service = service(
@@ -520,7 +681,7 @@ class PostReadApplicationServiceTest {
         when(postService.getById(postId)).thenReturn(post);
         when(blockRepository.listByPostId(postId)).thenReturn(List.of(paragraphBlock(postId, "&lt;body&gt;")));
         when(tagService.getTagsByPostIds(List.of(postId))).thenReturn(Map.of(postId, List.of("java", "spring")));
-        when(postCounterApplicationService.read(postId)).thenReturn(new PostCounterSnapshot(postId, 3L, 9L, 7L, 0L, 33.5));
+        when(postCounterApplicationService.readForDetail(postId)).thenReturn(new PostCounterSnapshot(postId, 3L, 9L, 7L, 0L, 33.5));
         when(likeQueryService.isLiked(currentUserId, EntityTypes.POST, postId)).thenReturn(true);
         when(bookmarkService.hasBookmarked(currentUserId, postId)).thenReturn(true);
         PostReadApplicationService service = service(
@@ -849,7 +1010,7 @@ class PostReadApplicationServiceTest {
             PostDetailCache postDetailCache
     ) {
         PostCounterApplicationService postCounterApplicationService = mock(PostCounterApplicationService.class);
-        when(postCounterApplicationService.read(any())).thenReturn(PostCounterSnapshot.empty());
+        when(postCounterApplicationService.readForDetail(any())).thenReturn(PostCounterSnapshot.empty());
         return service(
                 postService,
                 commentService,

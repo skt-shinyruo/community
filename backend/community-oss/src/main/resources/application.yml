@@ -16,7 +16,7 @@ spring:
       max-file-size: ${SPRING_SERVLET_MULTIPART_MAX_FILE_SIZE:${community.upload.max-file-size:10GB}}
       max-request-size: ${SPRING_SERVLET_MULTIPART_MAX_REQUEST_SIZE:${community.upload.max-request-size:10GB}}
   datasource:
-    url: ${OSS_DB_URL:jdbc:mysql://mysql:3306/community_oss?useUnicode=true&characterEncoding=utf8&serverTimezone=UTC&useSSL=false&allowPublicKeyRetrieval=true}
+    url: ${OSS_DB_URL:jdbc:mysql://mysql:3306/community_oss?useUnicode=true&characterEncoding=utf8&serverTimezone=UTC&useSSL=false&allowPublicKeyRetrieval=true&rewriteBatchedStatements=true}
     username: ${OSS_DB_USERNAME:community_oss}
     password: ${OSS_DB_PASSWORD:communityosspass}
   cloud:

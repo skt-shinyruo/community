@@ -6,6 +6,8 @@ import com.nowcoder.community.content.application.CacheTtlPolicy;
 import com.nowcoder.community.content.application.ContentHotPathProperties;
 import com.nowcoder.community.content.application.result.PostSummaryResult;
 import org.junit.jupiter.api.Test;
+import org.springframework.data.redis.core.RedisOperations;
+import org.springframework.data.redis.core.SessionCallback;
 import org.springframework.data.redis.core.StringRedisTemplate;
 import org.springframework.data.redis.core.ValueOperations;
 import org.springframework.data.redis.core.script.RedisScript;
@@ -45,11 +47,12 @@ class RedisPostSummaryCacheTest {
         when(jsonCodec.toJson(summary)).thenReturn("{\"id\":\"" + postId + "\"}");
         when(ttlPolicy.jitteredTtl(key, properties.getCache().summaryTtl())).thenReturn(Duration.ofSeconds(321));
 
+        RedisOperations<String, String> operations = mockPipelinedOperations(redisTemplate);
         RedisPostSummaryCache cache = new RedisPostSummaryCache(redisTemplate, jsonCodec, ttlPolicy, properties);
 
         cache.putAll(List.of(summary));
 
-        verify(redisTemplate).execute(
+        verify(operations).execute(
                 any(RedisScript.class),
                 eq(List.of(
                         key,
@@ -71,11 +74,12 @@ class RedisPostSummaryCacheTest {
         JacksonJsonCodec jsonCodec = mock(JacksonJsonCodec.class);
         UUID postId = uuid(10);
         String key = "post:summary:" + postId;
+        RedisOperations<String, String> operations = mockPipelinedOperations(redisTemplate);
         RedisPostSummaryCache cache = new RedisPostSummaryCache(redisTemplate, jsonCodec);
 
         cache.evictAll(List.of(postId), 7L, 3L);
 
-        verify(redisTemplate).execute(
+        verify(operations).execute(
                 any(RedisScript.class),
                 eq(List.of(
                         key,
@@ -179,6 +183,17 @@ class RedisPostSummaryCacheTest {
         RedisPostSummaryCache cache = new RedisPostSummaryCache(redisTemplate, jsonCodec);
 
         assertThat(cache.getAll(List.of(postId))).isEmpty();
+    }
+
+    @SuppressWarnings({"unchecked", "rawtypes"})
+    private static RedisOperations<String, String> mockPipelinedOperations(StringRedisTemplate redisTemplate) {
+        RedisOperations<String, String> operations = mock(RedisOperations.class);
+        when(redisTemplate.executePipelined(any(SessionCallback.class))).thenAnswer(invocation -> {
+            SessionCallback callback = invocation.getArgument(0);
+            callback.execute(operations);
+            return List.of();
+        });
+        return operations;
     }
 
     private static PostSummaryResult summary(UUID postId) {

@@ -5,6 +5,7 @@ import org.apache.ibatis.annotations.Mapper;
 import org.apache.ibatis.annotations.Param;
 import org.springframework.stereotype.Repository;
 
+import java.time.Instant;
 import java.util.List;
 import java.util.UUID;
 
@@ -33,6 +34,16 @@ public interface DriveEntryMapper {
                                             @Param("limit") int limit);
 
     List<DriveEntryDataObject> selectDescendants(@Param("spaceId") UUID spaceId, @Param("folderId") UUID folderId);
+
+    int trashActive(@Param("spaceId") UUID spaceId,
+                    @Param("trashRootId") UUID trashRootId,
+                    @Param("entryIds") List<UUID> entryIds,
+                    @Param("trashedAt") Instant trashedAt,
+                    @Param("deleteAfter") Instant deleteAfter);
+
+    int restoreTrashedDescendants(@Param("spaceId") UUID spaceId,
+                                  @Param("trashRootId") UUID trashRootId,
+                                  @Param("updatedAt") Instant updatedAt);
 
     int insert(DriveEntryDataObject entry);
 

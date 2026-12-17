@@ -12,13 +12,7 @@ public interface ConversationReadStateMapper {
 
     Long selectLastReadSeq(@Param("conversationId") String conversationId, @Param("userId") UUID userId);
 
-    int updateLastReadSeqMax(
-            @Param("conversationId") String conversationId,
-            @Param("userId") UUID userId,
-            @Param("lastReadSeq") long lastReadSeq
-    );
-
-    int insert(
+    int upsertLastReadSeqMax(
             @Param("conversationId") String conversationId,
             @Param("userId") UUID userId,
             @Param("lastReadSeq") long lastReadSeq

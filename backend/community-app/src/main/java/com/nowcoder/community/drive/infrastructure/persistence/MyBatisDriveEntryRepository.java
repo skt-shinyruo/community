@@ -7,6 +7,7 @@ import com.nowcoder.community.drive.infrastructure.persistence.mapper.DriveEntry
 import org.springframework.dao.DuplicateKeyException;
 import org.springframework.stereotype.Repository;
 
+import java.time.Instant;
 import java.util.List;
 import java.util.Objects;
 import java.util.Optional;
@@ -14,6 +15,8 @@ import java.util.UUID;
 
 @Repository
 public class MyBatisDriveEntryRepository implements DriveEntryRepository {
+
+    private static final int BATCH_SIZE = 500;
 
     private final DriveEntryMapper mapper;
 
@@ -60,6 +63,31 @@ public class MyBatisDriveEntryRepository implements DriveEntryRepository {
         return mapper.selectDescendants(spaceId, folderId).stream()
                 .map(DriveEntryDataObject::getEntryId)
                 .toList();
+    }
+
+    @Override
+    public List<DriveEntry> findDescendants(UUID spaceId, UUID folderId) {
+        return toDomainList(mapper.selectDescendants(spaceId, folderId));
+    }
+
+    @Override
+    public void trashActive(UUID spaceId,
+                            UUID trashRootId,
+                            List<UUID> entryIds,
+                            Instant trashedAt,
+                            Instant deleteAfter) {
+        if (entryIds == null || entryIds.isEmpty()) {
+            return;
+        }
+        for (int start = 0; start < entryIds.size(); start += BATCH_SIZE) {
+            List<UUID> batch = entryIds.subList(start, Math.min(entryIds.size(), start + BATCH_SIZE));
+            mapper.trashActive(spaceId, trashRootId, batch, trashedAt, deleteAfter);
+        }
+    }
+
+    @Override
+    public void restoreTrashedDescendants(UUID spaceId, UUID trashRootId, Instant updatedAt) {
+        mapper.restoreTrashedDescendants(spaceId, trashRootId, updatedAt);
     }
 
     @Override

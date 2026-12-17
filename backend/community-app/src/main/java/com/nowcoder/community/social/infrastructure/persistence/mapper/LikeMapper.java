@@ -43,11 +43,13 @@ public interface LikeMapper {
             )
             values(
                 #{actorUserId, jdbcType=BINARY}, #{entityType}, #{entityId, jdbcType=BINARY},
-                4611686018427387904, now()
+                4611686018427387905, now()
             )
-            on duplicate key update actor_user_id = values(actor_user_id)
+            on duplicate key update
+                current_version = current_version + 1,
+                updated_at = now()
             """)
-    int ensureRelationEventVersion(
+    int incrementRelationEventVersion(
             @Param("actorUserId") UUID actorUserId,
             @Param("entityType") int entityType,
             @Param("entityId") UUID entityId
@@ -59,36 +61,47 @@ public interface LikeMapper {
             where actor_user_id = #{actorUserId, jdbcType=BINARY}
               and entity_type = #{entityType}
               and entity_id = #{entityId, jdbcType=BINARY}
-            for update
             """)
-    long selectRelationEventVersionForUpdate(
+    long selectRelationEventVersion(
             @Param("actorUserId") UUID actorUserId,
             @Param("entityType") int entityType,
             @Param("entityId") UUID entityId
     );
 
-    @Update("""
-            update social_like_relation_version
-            set current_version = #{nextVersion},
-                updated_at = now()
-            where actor_user_id = #{actorUserId, jdbcType=BINARY}
-              and entity_type = #{entityType}
-              and entity_id = #{entityId, jdbcType=BINARY}
-              and current_version = #{currentVersion}
-            """)
-    int updateRelationEventVersion(
-            @Param("actorUserId") UUID actorUserId,
-            @Param("entityType") int entityType,
-            @Param("entityId") UUID entityId,
-            @Param("currentVersion") long currentVersion,
-            @Param("nextVersion") long nextVersion
-    );
-
     @Select("select count(1) from social_like where user_id = #{userId, jdbcType=BINARY} and entity_type = #{entityType} and entity_id = #{entityId, jdbcType=BINARY}")
     int countLike(@Param("userId") UUID userId, @Param("entityType") int entityType, @Param("entityId") UUID entityId);
 
-    @Select("select count(1) from social_like where entity_type = #{entityType} and entity_id = #{entityId, jdbcType=BINARY}")
+    @Select("select coalesce(max(like_count), 0) from social_like_target_state where entity_type = #{entityType} and entity_id = #{entityId, jdbcType=BINARY}")
     long countEntityLikes(@Param("entityType") int entityType, @Param("entityId") UUID entityId);
+
+    @Insert("""
+            insert into social_like_target_state(
+                entity_type, entity_id, status, source_event_id, source_version, deleted_at, updated_at, like_count
+            ) values (
+                #{entityType}, #{entityId, jdbcType=BINARY}, 'ACTIVE', null, 0, null, current_timestamp, #{delta}
+            )
+            on duplicate key update
+                like_count = greatest(0, like_count + #{delta}),
+                updated_at = current_timestamp
+            """)
+    int incrementEntityLikeCount(
+            @Param("entityType") int entityType,
+            @Param("entityId") UUID entityId,
+            @Param("delta") long delta
+    );
+
+    @Update("""
+            update social_like_target_state
+            set like_count = greatest(0, like_count + #{delta}),
+                updated_at = current_timestamp
+            where entity_type = #{entityType}
+              and entity_id = #{entityId, jdbcType=BINARY}
+            """)
+    int adjustEntityLikeCount(
+            @Param("entityType") int entityType,
+            @Param("entityId") UUID entityId,
+            @Param("delta") long delta
+    );
 
     @Insert("insert into social_user_like_count(user_id, like_count) values(#{userId}, greatest(0, #{delta})) " +
             "on duplicate key update like_count = greatest(0, like_count + #{delta})")
@@ -99,14 +112,13 @@ public interface LikeMapper {
 
     @Select("""
             <script>
-            select entity_id as entityId, count(1) as likeCount
-            from social_like
+            select entity_id as entityId, like_count as likeCount
+            from social_like_target_state
             where entity_type = #{entityType}
               and entity_id in
               <foreach collection="entityIds" item="id" open="(" separator="," close=")">
                 #{id}
               </foreach>
-            group by entity_id
             </script>
             """)
     List<EntityLikeCountDataObject> countEntityLikesByEntityIds(@Param("entityType") int entityType, @Param("entityIds") List<UUID> entityIds);

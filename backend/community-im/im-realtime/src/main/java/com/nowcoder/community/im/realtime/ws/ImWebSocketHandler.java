@@ -11,6 +11,7 @@ import org.springframework.web.reactive.socket.WebSocketHandler;
 import org.springframework.web.reactive.socket.WebSocketMessage;
 import org.springframework.web.reactive.socket.WebSocketSession;
 import reactor.core.publisher.Mono;
+import reactor.core.scheduler.Schedulers;
 
 import java.util.concurrent.atomic.AtomicBoolean;
 
@@ -48,14 +49,16 @@ public class ImWebSocketHandler implements WebSocketHandler {
         AtomicBoolean cleaned = new AtomicBoolean(false);
         Runnable cleanupOnce = () -> {
             if (cleaned.compareAndSet(false, true)) {
-                connectionLifecycleService.disconnect(conn);
+                Mono.<Void>fromRunnable(() -> connectionLifecycleService.disconnect(conn))
+                        .subscribeOn(Schedulers.boundedElastic())
+                        .subscribe();
             }
         };
 
         Mono<Void> sender = output.sendToSession().doFinally(signalType -> cleanupOnce.run());
         Mono<Void> receiver = session.receive()
                 .map(WebSocketMessage::getPayloadAsText)
-                .flatMap(text -> frameHandler.handleInboundText(conn, text))
+                .concatMap(text -> frameHandler.handleInboundText(conn, text))
                 .doFinally(signalType -> cleanupOnce.run())
                 .then();
 

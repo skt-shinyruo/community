@@ -257,7 +257,7 @@ describe('primitive class guardrails', () => {
   // 都视为泄漏），管理后台完成收敛后应同步删除对应行直至登记为空。
   const classBaseline = new Map([
     ['src/views/AnalyticsView.vue', { input: 2 }],
-    ['src/views/ModerationView.vue', { card: 2, input: 5, tag: 5 }],
+    ['src/views/ModerationView.vue', { card: 2, input: 4, tag: 5 }],
     ['src/views/UserManagementView.vue', { 'field-label': 3, input: 5 }],
     ['src/views/WalletAdminView.vue', { input: 4 }]
   ])

@@ -40,7 +40,7 @@ spring:
         file-extension: yaml
   datasource:
     # Local HA keeps MySQL single-primary for writes; switch DB_PRIMARY_HOST after manual promotion.
-    url: ${DB_URL:jdbc:mysql://${DB_PRIMARY_HOST:127.0.0.1}:3306/community?useUnicode=true&characterEncoding=utf8&serverTimezone=UTC&useSSL=false&allowPublicKeyRetrieval=true}
+    url: ${DB_URL:jdbc:mysql://${DB_PRIMARY_HOST:127.0.0.1}:3306/community?useUnicode=true&characterEncoding=utf8&serverTimezone=UTC&useSSL=false&allowPublicKeyRetrieval=true&rewriteBatchedStatements=true}
     username: ${DB_USERNAME:${MYSQL_USER:community}}
     password: ${DB_PASSWORD:${MYSQL_PASSWORD:communitypass}}
     driver-class-name: com.mysql.cj.jdbc.Driver

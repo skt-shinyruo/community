@@ -7,7 +7,7 @@
 本文中的四类支撑域都以“上游事实 -> 派生读模型 / 运维动作”的方式工作：
 
 1. Notice：content / social owner event 经 `content.events` / `social.events` 到 `NoticeProjectionKafkaListener`，再由 `NoticeProjectionApplicationService` 计算收件人、topic 和内容快照。读取列表、未读数和摘要时只读 notice 自己的读模型。
-2. Search：content owner event 经 `content.events` 到 `SearchPostProjectionKafkaListener`，listener 进入 `SearchPostProjectionApplicationService` 回源 content 当前状态后决定 ES upsert 还是 delete。重建索引使用 single-flight 和 alias 原子切换。
+2. Search：content owner event 经 `content.events` 到 `SearchPostProjectionKafkaListener`，listener 进入 `SearchPostProjectionApplicationService`；`PostScoreUpdated` 直接局部更新 ES 的 score / scoreVersion，其余 post 事件回源 content 当前状态后决定 ES upsert 还是 delete。重建索引使用 single-flight 和 alias 原子切换。
 3. Analytics：请求链成功完成后由 `AnalyticsRequestCaptureFilter` 提取请求观察值，`AnalyticsRequestCaptureApplicationService` 决定是否记录 UV / DAU 并固定发布到 Kafka；登录成功也可通过 action API 计入 DAU。
 4. Ops：`ProjectionOpsController` 只进入同域纯读 `ProjectionLagQuery`，通过 application-owned query 汇总 projection outbox backlog，不直接修改 owner 数据。
 
@@ -99,10 +99,11 @@ HTTP：
 1. content 主事务写 `eventbus.content`，owner handler 发布 `content.events`。
 2. `SearchPostProjectionKafkaListener` 识别 post published/updated/deleted 和 `PostScoreUpdated`，并校验 source metadata；score 事件的 envelope version 必须等于 payload `scoreVersion`。
 3. listener 进入 `SearchPostProjectionApplicationService`。
-4. application 把 event 当作触发信号，回源 content owner 当前帖子状态。
+4. published/updated/deleted 事件把 event 当作触发信号，回源 content owner 当前帖子状态。
 5. `PostSearchDomainService.shouldIndex(...)` 判断是否应索引。
 6. ES 以 `aggregateVersion` 单调替换全文档；相同聚合版本只按更大的 `scoreVersion` 更新 score，避免两个消费组并发留下旧排序分。
 7. 应索引则 upsert ES；不应索引则 delete ES。
+8. `PostScoreUpdated` 不回源 content：application 直接走 score-only ES 局部更新，仅当文档已存在、文档 `aggregateVersion` 等于 payload 且 payload `scoreVersion` 更大时更新 score / scoreVersion；旧版本或缺失文档幂等跳过，绝不创建残缺文档，并同样双写 alias 与当前重建目标。
 
 ### 全量重建
 

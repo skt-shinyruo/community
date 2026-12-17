@@ -225,7 +225,7 @@ class ObjectQueryApplicationServiceTest {
 
         assertThat(ownerMetadata.objectId()).isEqualTo(objectId);
         assertThat(grantMetadata.objectId()).isEqualTo(objectId);
-        assertThat(grantRepository.readPrincipals).containsExactly("owner-7", "grant-user");
+        assertThat(grantRepository.readPrincipals).containsExactly("grant-user");
     }
 
     @Test

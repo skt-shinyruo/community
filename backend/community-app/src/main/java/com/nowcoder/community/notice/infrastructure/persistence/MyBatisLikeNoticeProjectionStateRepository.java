@@ -17,9 +17,12 @@ public class MyBatisLikeNoticeProjectionStateRepository implements LikeNoticePro
 
     @Override
     public LikeNoticeProjectionState.Transition advance(LikeNoticeProjectionState incoming) {
-        mapper.ensureSlot(incoming.recipientUserId(), incoming.sourceRelationKey());
         LikeNoticeProjectionStateDataObject currentData = mapper.selectForUpdate(
                 incoming.recipientUserId(), incoming.sourceRelationKey());
+        if (currentData == null) {
+            mapper.ensureSlot(incoming.recipientUserId(), incoming.sourceRelationKey());
+            currentData = mapper.selectForUpdate(incoming.recipientUserId(), incoming.sourceRelationKey());
+        }
         LikeNoticeProjectionState current = currentData == null ? null : currentData.toDomain();
         LikeNoticeProjectionState.Transition transition = LikeNoticeProjectionState.decide(current, incoming);
         if (transition != LikeNoticeProjectionState.Transition.IGNORED) {

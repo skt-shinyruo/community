@@ -50,6 +50,37 @@ public class SearchPostProjectionApplicationService {
         searchApplicationService.syncPostProjection(PostSearchPayloadAssembler.toSyncCommand(projection));
     }
 
+    public void updatePostScore(UpdatePostScoreCommand command) {
+        Objects.requireNonNull(command, "command must not be null");
+        if (!StringUtils.hasText(command.sourceEventId()) || command.aggregateVersion() <= 0L) {
+            throw new IllegalArgumentException("search projection source metadata is invalid");
+        }
+        if (command.scoreVersion() <= 0L) {
+            throw new IllegalArgumentException("search score projection metadata is invalid");
+        }
+        if (!policyProperties.isProjectionEnabled()) {
+            return;
+        }
+        if (command.postId() == null) {
+            return;
+        }
+        searchApplicationService.updatePostScore(new SearchApplicationService.UpdateIndexedPostScoreCommand(
+                command.postId(),
+                command.aggregateVersion(),
+                command.scoreVersion(),
+                command.score()
+        ));
+    }
+
     public record ProjectPostCommand(UUID postId, String sourceEventId, long sourceVersion) {
+    }
+
+    public record UpdatePostScoreCommand(
+            UUID postId,
+            String sourceEventId,
+            long aggregateVersion,
+            long scoreVersion,
+            double score
+    ) {
     }
 }

@@ -2,6 +2,7 @@
 package com.nowcoder.community.content.infrastructure.persistence.mapper;
 
 import com.nowcoder.community.content.domain.model.DiscussPost;
+import com.nowcoder.community.content.infrastructure.persistence.dataobject.PostBookmarkCountDataObject;
 import org.apache.ibatis.annotations.Mapper;
 import org.apache.ibatis.annotations.Param;
 
@@ -29,6 +30,8 @@ public interface BookmarkMapper {
     int existsBookmark(@Param("userId") UUID userId, @Param("postId") UUID postId);
 
     long countByPostId(@Param("postId") UUID postId);
+
+    List<PostBookmarkCountDataObject> countByPostIds(@Param("postIds") List<UUID> postIds);
 
     List<DiscussPost> selectBookmarkedPosts(@Param("userId") UUID userId, @Param("offset") int offset, @Param("limit") int limit);
 }

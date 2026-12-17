@@ -4,6 +4,7 @@ import com.nowcoder.community.common.exception.BusinessException;
 import com.nowcoder.community.common.exception.CommonErrorCode;
 import com.nowcoder.community.oss.application.command.CreateSignedUrlCommand;
 import com.nowcoder.community.oss.application.result.ObjectSignedUrlResult;
+import com.nowcoder.community.oss.domain.model.OssAccessGrant;
 import com.nowcoder.community.oss.domain.model.OssObject;
 import com.nowcoder.community.oss.domain.model.OssObjectVersion;
 import com.nowcoder.community.oss.domain.model.OssObjectStatus;
@@ -19,6 +20,7 @@ import org.springframework.stereotype.Service;
 
 import java.time.Clock;
 import java.time.Duration;
+import java.util.List;
 import java.util.UUID;
 
 @Service
@@ -52,11 +54,14 @@ public class ObjectAccessApplicationService {
         OssObject object = objectRepository.findById(command.objectId())
                 .orElseThrow(this::objectNotFound);
         UUID versionId = command.versionId() == null ? object.currentVersionId() : command.versionId();
+        List<OssAccessGrant> grants = accessPolicy.isOwner(object, command.actorId())
+                ? List.of()
+                : grantRepository.findReadGrants(object.objectId(), versionId, command.actorId());
         if (!accessPolicy.canRead(
                 object,
                 versionId,
                 command.actorId(),
-                grantRepository.findReadGrants(object.objectId(), versionId, command.actorId()),
+                grants,
                 clock.instant()
         )) {
             throw objectNotFound();

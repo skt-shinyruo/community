@@ -17,17 +17,20 @@ import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.UUID;
+import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.Future;
 import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicInteger;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.awaitility.Awaitility.await;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyList;
 import static org.mockito.Mockito.inOrder;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
@@ -39,7 +42,7 @@ class OutboxWorkerReliabilityTest {
     private static final String TOPIC = "projection.points";
 
     @Test
-    void eachBatchCandidateShouldReceiveALeaseFromItsOwnClaimTime() {
+    void batchPollShouldClaimAllCandidatesAndAcknowledgeAfterAllHandlersFinish() {
         Instant pollTime = Instant.parse("2026-08-04T00:00:00Z");
         MutableClock clock = new MutableClock(pollTime);
         JdbcOutboxEventStore store = mock(JdbcOutboxEventStore.class);
@@ -66,11 +69,12 @@ class OutboxWorkerReliabilityTest {
         };
 
         when(store.findDuePending(2, pollTime)).thenReturn(List.of(first, second));
-        when(store.tryClaimProcessing(any(UUID.class), any(Instant.class), any(Instant.class)))
-                .thenReturn(Optional.of(firstLease), Optional.of(secondLease));
-        when(store.findClaimedEvent(firstLease)).thenReturn(Optional.of(first));
-        when(store.findClaimedEvent(secondLease)).thenReturn(Optional.of(second));
-        when(store.markSucceeded(any(OutboxLease.class), any(Instant.class))).thenReturn(true);
+        when(store.claimDueBatch(anyList(), any(Instant.class), any(Instant.class)))
+                .thenReturn(List.of(
+                        new JdbcOutboxEventStore.ClaimedOutboxEvent(first, firstLease),
+                        new JdbcOutboxEventStore.ClaimedOutboxEvent(second, secondLease)
+                ));
+        when(store.markSucceededBatch(anyList(), any(Instant.class))).thenReturn(List.of());
 
         try (OutboxWorker worker = new OutboxWorker(store, Map.of(TOPIC, handler), properties, clock)) {
             assertThat(worker.pollOnce()).isEqualTo(2);
@@ -80,16 +84,67 @@ class OutboxWorkerReliabilityTest {
         InOrder calls = inOrder(store);
         calls.verify(store).recoverExpiredLeases(pollTime);
         calls.verify(store).findDuePending(2, pollTime);
-        calls.verify(store).tryClaimProcessing(first.id(), pollTime.plusSeconds(30), pollTime);
-        calls.verify(store).findClaimedEvent(firstLease);
-        calls.verify(store).markSucceeded(firstLease, pollTime.plusSeconds(20));
-        calls.verify(store).tryClaimProcessing(
-                second.id(),
-                pollTime.plusSeconds(50),
-                pollTime.plusSeconds(20)
-        );
-        calls.verify(store).findClaimedEvent(secondLease);
-        calls.verify(store).markSucceeded(secondLease, pollTime.plusSeconds(40));
+        calls.verify(store).claimDueBatch(List.of(first.id(), second.id()), pollTime.plusSeconds(30), pollTime);
+        calls.verify(store).markSucceededBatch(List.of(firstLease, secondLease), pollTime.plusSeconds(40));
+    }
+
+    @Test
+    void batchPollShouldOverlapAsyncHandlersAndAcknowledgeAfterAllComplete() {
+        Instant pollTime = Instant.parse("2026-08-04T00:00:00Z");
+        JdbcOutboxEventStore store = mock(JdbcOutboxEventStore.class);
+        OutboxProperties properties = enabledProperties();
+        properties.setBatchSize(2);
+        properties.setProcessingLease(Duration.ofSeconds(30));
+
+        OutboxEvent first = event(1, "event-1", 0);
+        OutboxEvent second = event(2, "event-2", 0);
+        OutboxLease firstLease = lease(1);
+        OutboxLease secondLease = lease(2);
+        CompletableFuture<Void> firstFuture = new CompletableFuture<>();
+        CompletableFuture<Void> secondFuture = new CompletableFuture<>();
+        AtomicBoolean secondStartedBeforeFirstCompleted = new AtomicBoolean(false);
+        OutboxHandler handler = new OutboxHandler() {
+            @Override
+            public String topic() {
+                return TOPIC;
+            }
+
+            @Override
+            public void handle(OutboxEvent event) {
+                throw new AssertionError("batch poll should invoke handleAsync");
+            }
+
+            @Override
+            public CompletableFuture<Void> handleAsync(OutboxEvent event) {
+                if ("event-1".equals(event.eventId())) {
+                    return firstFuture;
+                }
+                secondStartedBeforeFirstCompleted.set(!firstFuture.isDone());
+                firstFuture.complete(null);
+                secondFuture.complete(null);
+                return secondFuture;
+            }
+        };
+
+        when(store.findDuePending(2, pollTime)).thenReturn(List.of(first, second));
+        when(store.claimDueBatch(anyList(), any(Instant.class), any(Instant.class)))
+                .thenReturn(List.of(
+                        new JdbcOutboxEventStore.ClaimedOutboxEvent(first, firstLease),
+                        new JdbcOutboxEventStore.ClaimedOutboxEvent(second, secondLease)
+                ));
+        when(store.markSucceededBatch(anyList(), any(Instant.class))).thenReturn(List.of());
+
+        try (OutboxWorker worker = new OutboxWorker(
+                store,
+                Map.of(TOPIC, handler),
+                properties,
+                new MutableClock(pollTime)
+        )) {
+            assertThat(worker.pollOnce()).isEqualTo(2);
+        }
+
+        assertThat(secondStartedBeforeFirstCompleted).isTrue();
+        verify(store).markSucceededBatch(List.of(firstLease, secondLease), pollTime);
     }
 
     @Test

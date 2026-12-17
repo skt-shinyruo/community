@@ -31,6 +31,7 @@ grep -Fq 'pid /tmp/nginx.pid;' deploy/images/frontend/nginx.conf
 grep -Fq 'alias /tmp/community-frontend/app-config.js;' deploy/images/frontend/nginx.conf
 grep -Fq '/app-config.js "no-store, max-age=0";' deploy/images/frontend/nginx.conf
 grep -Fq '~^/assets/ "public, max-age=31536000, immutable";' deploy/images/frontend/nginx.conf
+grep -Fq '~^/files/ "";' deploy/images/frontend/nginx.conf
 grep -Fq 'server_tokens off;' deploy/images/frontend/nginx.conf
 grep -Fq 'script-src '\''self'\'';' deploy/images/frontend/nginx.conf
 grep -Fq 'X-Content-Type-Options "nosniff"' deploy/images/frontend/nginx.conf
@@ -38,6 +39,8 @@ grep -Fq 'X-Frame-Options "DENY"' deploy/images/frontend/nginx.conf
 grep -Fq 'location ^~ /api/' deploy/images/frontend/nginx.conf
 grep -Fq 'location ^~ /files/' deploy/images/frontend/nginx.conf
 grep -Fq 'location ^~ /ws/im' deploy/images/frontend/nginx.conf
+grep -Fq 'client_max_body_size 10g;' deploy/images/frontend/nginx.conf
+grep -Fq 'proxy_request_buffering off;' deploy/images/frontend/nginx.conf
 if rg -n '^user[[:space:]]+' deploy/images/frontend/nginx.conf; then
   echo 'nginx user directive is invalid when the container already starts as a non-root user' >&2
   exit 1

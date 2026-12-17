@@ -7,6 +7,9 @@ import com.nowcoder.community.content.application.ContentHotPathProperties;
 import com.nowcoder.community.content.application.PostSummaryCache;
 import com.nowcoder.community.content.application.result.PostSummaryResult;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.dao.DataAccessException;
+import org.springframework.data.redis.core.RedisOperations;
+import org.springframework.data.redis.core.SessionCallback;
 import org.springframework.data.redis.core.StringRedisTemplate;
 import org.springframework.data.redis.core.script.DefaultRedisScript;
 import org.springframework.stereotype.Repository;
@@ -149,6 +152,7 @@ public class RedisPostSummaryCache implements PostSummaryCache {
         if (summaries == null || summaries.isEmpty()) {
             return;
         }
+        List<PutOperation> putOperations = new ArrayList<>(summaries.size());
         for (VersionedSummary versioned : summaries) {
             if (versioned == null) {
                 continue;
@@ -158,8 +162,7 @@ public class RedisPostSummaryCache implements PostSummaryCache {
                 continue;
             }
             String key = key(summary.id());
-            redisTemplate.execute(
-                    PUT_SCRIPT,
+            putOperations.add(new PutOperation(
                     List.of(key, terminalKey(key), versionKey(key), scoreVersionKey(key)),
                     jsonCodec.toJson(summary),
                     Long.toString(Math.max(
@@ -172,8 +175,30 @@ public class RedisPostSummaryCache implements PostSummaryCache {
                     Long.toString(Math.max(0L, versioned.aggregateVersion())),
                     Long.toString(Math.max(0L, versioned.scoreVersion())),
                     TERMINAL_FENCE_TTL_SECONDS
-            );
+            ));
         }
+        if (putOperations.isEmpty()) {
+            return;
+        }
+        redisTemplate.executePipelined(new SessionCallback<List<Object>>() {
+            @Override
+            @SuppressWarnings("unchecked")
+            public <K, V> List<Object> execute(RedisOperations<K, V> operations) throws DataAccessException {
+                RedisOperations<String, String> redisOperations = (RedisOperations<String, String>) operations;
+                for (PutOperation operation : putOperations) {
+                    redisOperations.execute(
+                            PUT_SCRIPT,
+                            operation.keys(),
+                            operation.payload(),
+                            operation.ttlMillis(),
+                            operation.aggregateVersion(),
+                            operation.scoreVersion(),
+                            operation.fenceTtlSeconds()
+                    );
+                }
+                return null;
+            }
+        });
     }
 
     @Override
@@ -199,16 +224,33 @@ public class RedisPostSummaryCache implements PostSummaryCache {
         if (postIds == null || postIds.isEmpty()) {
             return;
         }
-        for (UUID postId : postIds.stream().filter(id -> id != null).distinct().toList()) {
-            String key = key(postId);
-            redisTemplate.execute(
-                    EVICT_SCRIPT,
-                    List.of(key, versionKey(key), scoreVersionKey(key)),
-                    Long.toString(Math.max(0L, minimumAggregateVersion)),
-                    Long.toString(Math.max(0L, minimumScoreVersion)),
-                    TERMINAL_FENCE_TTL_SECONDS
-            );
+        List<String> keys = postIds.stream()
+                .filter(id -> id != null)
+                .distinct()
+                .map(this::key)
+                .toList();
+        if (keys.isEmpty()) {
+            return;
         }
+        String aggregateVersion = Long.toString(Math.max(0L, minimumAggregateVersion));
+        String scoreVersion = Long.toString(Math.max(0L, minimumScoreVersion));
+        redisTemplate.executePipelined(new SessionCallback<List<Object>>() {
+            @Override
+            @SuppressWarnings("unchecked")
+            public <K, V> List<Object> execute(RedisOperations<K, V> operations) throws DataAccessException {
+                RedisOperations<String, String> redisOperations = (RedisOperations<String, String>) operations;
+                for (String key : keys) {
+                    redisOperations.execute(
+                            EVICT_SCRIPT,
+                            List.of(key, versionKey(key), scoreVersionKey(key)),
+                            aggregateVersion,
+                            scoreVersion,
+                            TERMINAL_FENCE_TTL_SECONDS
+                    );
+                }
+                return null;
+            }
+        });
     }
 
     @Override
@@ -264,5 +306,15 @@ public class RedisPostSummaryCache implements PostSummaryCache {
 
     private String scoreVersionKey(String cacheKey) {
         return SCORE_VERSION_KEY_PREFIX + "{" + cacheKey + "}";
+    }
+
+    private record PutOperation(
+            List<String> keys,
+            String payload,
+            String ttlMillis,
+            String aggregateVersion,
+            String scoreVersion,
+            String fenceTtlSeconds
+    ) {
     }
 }

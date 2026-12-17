@@ -26,6 +26,43 @@ public interface PostFeedCache {
             long scoreVersion
     );
 
+    default void upsertGlobalHotBatch(List<HotProjectionUpdate> updates, String rankVersion) {
+        if (updates == null) {
+            return;
+        }
+        for (HotProjectionUpdate update : updates) {
+            if (update != null) {
+                upsertGlobalHot(
+                        update.entry(),
+                        rankVersion,
+                        update.aggregateVersion(),
+                        update.scoreVersion()
+                );
+            }
+        }
+    }
+
+    default void upsertBoardHotBatch(
+            UUID boardId,
+            List<HotProjectionUpdate> updates,
+            String rankVersion
+    ) {
+        if (boardId == null || updates == null) {
+            return;
+        }
+        for (HotProjectionUpdate update : updates) {
+            if (update != null) {
+                upsertBoardHot(
+                        boardId,
+                        update.entry(),
+                        rankVersion,
+                        update.aggregateVersion(),
+                        update.scoreVersion()
+                );
+            }
+        }
+    }
+
     void writeRankVersion(String rankVersion);
 
     String readRankVersion();
@@ -67,6 +104,13 @@ public interface PostFeedCache {
             entries = entries == null ? List.of() : List.copyOf(entries);
             epoch = Math.max(0L, epoch);
         }
+    }
+
+    record HotProjectionUpdate(
+            HotProjectionEntry entry,
+            long aggregateVersion,
+            long scoreVersion
+    ) {
     }
 
     record HotProjectionEntry(UUID postId, int type, double score, Date createTime) {

@@ -262,8 +262,13 @@ public class TaskProgressApplicationService {
         if (!recordSourceEvent(userId, template.getTaskCode(), periodKey, sourceEventId, dedupAlias)) {
             return;
         }
-        ensureProgressRowExists(userId, template, periodKey);
-        UserTaskProgress progress = userTaskProgressRepository.findByUserTaskAndPeriodForUpdate(userId, template.getTaskCode(), periodKey);
+        UserTaskProgress progress = userTaskProgressRepository.findByUserTaskAndPeriodForUpdate(
+                userId, template.getTaskCode(), periodKey);
+        if (progress == null) {
+            ensureProgressRowExists(userId, template, periodKey);
+            progress = userTaskProgressRepository.findByUserTaskAndPeriodForUpdate(
+                    userId, template.getTaskCode(), periodKey);
+        }
         if (progress == null) {
             throw new IllegalStateException("task progress init failed: taskCode=" + template.getTaskCode());
         }

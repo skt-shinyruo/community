@@ -12,6 +12,10 @@ public interface ObjectStore extends ObjectDeletePort {
 
     StoredObject get(String bucket, String key);
 
+    default StoredObject getRange(String bucket, String key, long offset, long length) {
+        throw new UnsupportedOperationException("range reads are not supported");
+    }
+
     void delete(String bucket, String key);
 
     @Override

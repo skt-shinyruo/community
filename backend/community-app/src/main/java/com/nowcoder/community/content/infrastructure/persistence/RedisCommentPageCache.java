@@ -21,7 +21,7 @@ import java.util.UUID;
 @Repository
 public class RedisCommentPageCache implements CommentPageCache {
 
-    private static final String ROOT_PAGE_KEY_PREFIX = "comment:root-page:v4:";
+    private static final String ROOT_PAGE_KEY_PREFIX = "comment:root-page:v5:";
 
     private final StringRedisTemplate redisTemplate;
     private final JacksonJsonCodec jsonCodec;

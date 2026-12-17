@@ -12,7 +12,9 @@ import org.slf4j.LoggerFactory;
 import org.springframework.stereotype.Service;
 
 import java.util.ArrayList;
+import java.util.HashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.Objects;
 import java.util.UUID;
 
@@ -20,6 +22,7 @@ import java.util.UUID;
 public class PostCounterApplicationService {
 
     private static final Logger log = LoggerFactory.getLogger(PostCounterApplicationService.class);
+    private static final int FLUSH_FACT_BATCH_SIZE = 200;
 
     private final PostCounterCache postCounterCache;
     private final PostCounterSnapshotRepository postCounterSnapshotRepository;
@@ -48,28 +51,40 @@ public class PostCounterApplicationService {
     }
 
     public void recordView(RecordPostViewCommand command) {
+        recordView(command, null);
+    }
+
+    public void recordView(RecordPostViewCommand command, PostCounterSnapshot baselineHint) {
         Objects.requireNonNull(command, "command must not be null");
         if (command.postId() == null || command.viewerKey() == null || command.viewerKey().isBlank()) {
             return;
         }
         try {
             UUID postId = command.postId();
-            PostCounterSnapshot cached = defaultIfNull(postCounterCache.get(postId), postId);
-            PostCounterSnapshot baseline = postCounterCache.isInitialized(postId)
-                    ? cached
-                    : rebuildBaseline(postId, cached, true);
+            PostCounterSnapshot baseline = baselineHint != null
+                    ? baselineHint
+                    : loadViewBaseline(postId);
             postCounterCache.recordView(postId, command.viewerKey(), command.viewedAt(), baseline);
         } catch (RuntimeException exception) {
             log.warn("[post-counter] view recording degraded postId={}", command.postId());
         }
     }
 
+    private PostCounterSnapshot loadViewBaseline(UUID postId) {
+        if (!postCounterCache.isInitialized(postId)) {
+            PostCounterSnapshot cached = defaultIfNull(postCounterCache.get(postId), postId);
+            return rebuildBaseline(postId, cached, true);
+        }
+        return defaultIfNull(postCounterCache.get(postId), postId);
+    }
+
     public record RecordPostViewCommand(UUID postId, String viewerKey, java.time.Instant viewedAt) {
     }
 
     private PostCounterSnapshot initializeAndGet(UUID postId) {
-        PostCounterSnapshot cached = defaultIfNull(postCounterCache.get(postId), postId);
-        if (postCounterCache.isInitialized(postId)) {
+        PostCounterCache.CachedCounter state = postCounterCache.readState(postId);
+        PostCounterSnapshot cached = defaultIfNull(state == null ? null : state.snapshot(), postId);
+        if (state != null && state.initialized()) {
             return cached;
         }
         try {
@@ -77,10 +92,19 @@ public class PostCounterApplicationService {
         } catch (PersistentBaselineUnavailableException exception) {
             throw new CounterInitializationDeferredException(cached, exception);
         }
-        return defaultIfNull(postCounterCache.get(postId), postId);
+        PostCounterCache.CachedCounter refreshed = postCounterCache.readState(postId);
+        return defaultIfNull(refreshed == null ? null : refreshed.snapshot(), postId);
     }
 
     public PostCounterSnapshot read(UUID postId) {
+        return readInternal(postId, true);
+    }
+
+    public PostCounterSnapshot readForDetail(UUID postId) {
+        return readInternal(postId, false);
+    }
+
+    private PostCounterSnapshot readInternal(UUID postId, boolean includeBookmarkCount) {
         if (postId == null) {
             return PostCounterSnapshot.empty();
         }
@@ -94,7 +118,7 @@ public class PostCounterApplicationService {
             log.warn("[post-counter] cache read degraded postId={}", postId);
             cached = rebuildBaseline(postId, PostCounterSnapshot.empty());
         }
-        return overlayAuthoritativeFacts(postId, cached);
+        return overlayAuthoritativeFacts(postId, cached, includeBookmarkCount);
     }
 
     private PostCounterSnapshot rebuildBaseline(UUID postId, PostCounterSnapshot cached) {
@@ -160,7 +184,11 @@ public class PostCounterApplicationService {
         );
     }
 
-    private PostCounterSnapshot overlayAuthoritativeFacts(UUID postId, PostCounterSnapshot baseline) {
+    private PostCounterSnapshot overlayAuthoritativeFacts(
+            UUID postId,
+            PostCounterSnapshot baseline,
+            boolean includeBookmarkCount
+    ) {
         long likeCount = baseline.likeCount();
         long commentCount = baseline.commentCount();
         long bookmarkCount = baseline.bookmarkCount();
@@ -184,7 +212,7 @@ public class PostCounterApplicationService {
                 log.warn("[post-counter] like fact read degraded postId={}", postId);
             }
         }
-        if (bookmarkRepository != null) {
+        if (includeBookmarkCount && bookmarkRepository != null) {
             try {
                 bookmarkCount = Math.max(0L, bookmarkRepository.countByPostId(postId));
             } catch (RuntimeException exception) {
@@ -211,7 +239,7 @@ public class PostCounterApplicationService {
         if (requested == null || requested.isEmpty()) {
             return 0;
         }
-        List<PostCounterCache.DirtyPost> flushed = new ArrayList<>();
+        List<FlushCandidate> candidates = new ArrayList<>(requested.size());
         RuntimeException firstFailure = null;
         for (PostCounterCache.DirtyPost dirtyPost : requested) {
             if (dirtyPost == null || dirtyPost.postId() == null) {
@@ -219,22 +247,33 @@ public class PostCounterApplicationService {
             }
             UUID postId = dirtyPost.postId();
             try {
-                PostCounterSnapshot snapshot = readStrictlyForFlush(postId);
-                postCounterSnapshotRepository.upsert(
-                        postId,
-                        snapshot.viewCount(),
-                        snapshot.likeCount(),
-                        snapshot.commentCount(),
-                        snapshot.bookmarkCount(),
-                        snapshot.score(),
-                        dirtyPost.revision()
-                );
-                flushed.add(dirtyPost);
+                candidates.add(new FlushCandidate(dirtyPost, readFlushBaseline(postId)));
             } catch (RuntimeException exception) {
                 if (firstFailure == null) {
                     firstFailure = exception;
                 }
                 log.warn("[post-counter] snapshot flush retained postId={}: {}", postId, exception.toString());
+            }
+        }
+
+        List<PostCounterCache.DirtyPost> flushed = new ArrayList<>();
+        for (int start = 0; start < candidates.size(); start += FLUSH_FACT_BATCH_SIZE) {
+            List<FlushCandidate> chunk = candidates.subList(
+                    start,
+                    Math.min(candidates.size(), start + FLUSH_FACT_BATCH_SIZE)
+            );
+            try {
+                flushChunk(chunk, flushed);
+            } catch (RuntimeException exception) {
+                if (firstFailure == null) {
+                    firstFailure = exception;
+                }
+                log.warn(
+                        "[post-counter] snapshot flush retained batchSize={} firstPostId={}: {}",
+                        chunk.size(),
+                        chunk.get(0).dirtyPost().postId(),
+                        exception.toString()
+                );
             }
         }
         if (!flushed.isEmpty()) {
@@ -244,6 +283,54 @@ public class PostCounterApplicationService {
             throw firstFailure;
         }
         return flushed.size();
+    }
+
+    private void flushChunk(List<FlushCandidate> chunk, List<PostCounterCache.DirtyPost> flushed) {
+        List<UUID> postIds = chunk.stream()
+                .map(candidate -> candidate.dirtyPost().postId())
+                .distinct()
+                .toList();
+        Map<UUID, DiscussPost> postsById = new HashMap<>();
+        List<DiscussPost> posts = postContentRepository.listPostsByIdsAllowDeleted(postIds);
+        if (posts != null) {
+            for (DiscussPost post : posts) {
+                if (post != null && post.getId() != null) {
+                    postsById.putIfAbsent(post.getId(), post);
+                }
+            }
+        }
+        Map<UUID, Long> likesById = safeCountMap(likeQueryApi.counts(EntityTypes.POST, postIds));
+        Map<UUID, Long> bookmarksById = safeCountMap(bookmarkRepository.countByPostIds(postIds));
+
+        List<PostCounterSnapshot> snapshots = new ArrayList<>(chunk.size());
+        for (FlushCandidate candidate : chunk) {
+            UUID postId = candidate.dirtyPost().postId();
+            PostCounterSnapshot baseline = candidate.baseline();
+            DiscussPost post = postsById.get(postId);
+            long commentCount = post == null
+                    ? Math.max(0L, baseline.commentCount())
+                    : Math.max(0L, post.getCommentCount());
+            double score = post == null
+                    ? Math.max(0.0, baseline.score())
+                    : Math.max(0.0, post.getScore());
+            snapshots.add(new PostCounterSnapshot(
+                    postId,
+                    baseline.viewCount(),
+                    Math.max(0L, likesById.getOrDefault(postId, 0L)),
+                    commentCount,
+                    Math.max(0L, bookmarksById.getOrDefault(postId, 0L)),
+                    score,
+                    candidate.dirtyPost().revision()
+            ));
+        }
+        postCounterSnapshotRepository.upsertBatch(snapshots);
+        for (FlushCandidate candidate : chunk) {
+            flushed.add(candidate.dirtyPost());
+        }
+    }
+
+    private static Map<UUID, Long> safeCountMap(Map<UUID, Long> counts) {
+        return counts == null ? Map.of() : counts;
     }
 
     public int reconcileBookmarkCounters(int batchSize) {
@@ -307,46 +394,15 @@ public class PostCounterApplicationService {
         }
     }
 
-    private PostCounterSnapshot readStrictlyForFlush(UUID postId) {
+    private PostCounterSnapshot readFlushBaseline(UUID postId) {
         PostCounterSnapshot cached = defaultIfNull(postCounterCache.get(postId), postId);
-        PostCounterSnapshot baseline = cached;
         if (!postCounterCache.isInitialized(postId)) {
             PostCounterSnapshot persisted = postCounterSnapshotRepository.findByPostId(postId);
-            baseline = mergeBaselines(postId, cached, persisted);
+            PostCounterSnapshot baseline = mergeBaselines(postId, cached, persisted);
             postCounterCache.initializeIfAbsent(baseline);
-            baseline = defaultIfNull(postCounterCache.get(postId), postId);
+            return defaultIfNull(postCounterCache.get(postId), postId);
         }
-        return overlayAuthoritativeFactsStrictly(postId, baseline);
-    }
-
-    private PostCounterSnapshot overlayAuthoritativeFactsStrictly(UUID postId, PostCounterSnapshot baseline) {
-        long likeCount = baseline.likeCount();
-        long commentCount = baseline.commentCount();
-        long bookmarkCount = baseline.bookmarkCount();
-        double score = baseline.score();
-
-        if (postContentRepository != null) {
-            DiscussPost post = postContentRepository.getByIdAllowDeleted(postId);
-            if (post != null) {
-                commentCount = Math.max(0L, post.getCommentCount());
-                score = Math.max(0.0, post.getScore());
-            }
-        }
-        if (likeQueryApi != null) {
-            likeCount = Math.max(0L, postId == null ? 0L : likeQueryApi.count(EntityTypes.POST, postId));
-        }
-        if (bookmarkRepository != null) {
-            bookmarkCount = Math.max(0L, bookmarkRepository.countByPostId(postId));
-        }
-        return new PostCounterSnapshot(
-                postId,
-                baseline.viewCount(),
-                likeCount,
-                commentCount,
-                bookmarkCount,
-                score,
-                baseline.revision()
-        );
+        return cached;
     }
 
     private static PostCounterSnapshot mergeBaselines(
@@ -368,6 +424,12 @@ public class PostCounterApplicationService {
 
     private static PostCounterSnapshot defaultIfNull(PostCounterSnapshot snapshot, UUID postId) {
         return snapshot == null ? new PostCounterSnapshot(postId, 0L, 0L, 0L, 0L, 0.0, 0L) : snapshot;
+    }
+
+    private record FlushCandidate(
+            PostCounterCache.DirtyPost dirtyPost,
+            PostCounterSnapshot baseline
+    ) {
     }
 
     private static final class PersistentBaselineUnavailableException extends RuntimeException {

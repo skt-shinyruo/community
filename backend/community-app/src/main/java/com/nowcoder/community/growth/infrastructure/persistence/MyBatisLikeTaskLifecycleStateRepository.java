@@ -17,9 +17,12 @@ public class MyBatisLikeTaskLifecycleStateRepository implements LikeTaskLifecycl
 
     @Override
     public AdvanceResult advance(LikeTaskLifecycleState incoming) {
-        mapper.ensureSlot(incoming.recipientUserId(), incoming.relationKey());
         LikeTaskLifecycleStateDataObject currentData = mapper.selectForUpdate(
                 incoming.recipientUserId(), incoming.relationKey());
+        if (currentData == null) {
+            mapper.ensureSlot(incoming.recipientUserId(), incoming.relationKey());
+            currentData = mapper.selectForUpdate(incoming.recipientUserId(), incoming.relationKey());
+        }
         LikeTaskLifecycleState previous = currentData == null ? null : currentData.toDomain();
         LikeTaskLifecycleState.Transition transition = LikeTaskLifecycleState.decide(previous, incoming);
         LikeTaskLifecycleState current = transition == LikeTaskLifecycleState.Transition.IGNORED

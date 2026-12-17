@@ -7,12 +7,10 @@ import com.fasterxml.jackson.databind.ObjectMapper;
 import com.nowcoder.community.common.web.Result;
 import com.nowcoder.community.content.application.CommentApplicationService.CreateCommentCommand;
 import com.nowcoder.community.content.application.CommentApplicationService.CommentCreateResult;
-import com.nowcoder.community.content.application.PostCounterApplicationService.RecordPostViewCommand;
 import com.nowcoder.community.content.application.result.CommentPageResult;
 import com.nowcoder.community.content.application.result.CommentResult;
 import com.nowcoder.community.content.application.result.PostDetailResult;
 import com.nowcoder.community.content.application.result.PostSummaryResult;
-import com.nowcoder.community.content.application.PostCounterApplicationService;
 import com.nowcoder.community.content.application.PostPublishingApplicationService;
 import com.nowcoder.community.content.application.PostPublishingApplicationService.PostCreateResult;
 import com.nowcoder.community.content.application.PostModerationApplicationService;
@@ -77,9 +75,6 @@ class PostControllerUnitTest {
     @Mock
     private CommentApplicationService commentApplicationService;
 
-    @Mock
-    private PostCounterApplicationService postCounterApplicationService;
-
     private PostController controller;
 
     @BeforeEach
@@ -90,7 +85,6 @@ class PostControllerUnitTest {
                 postPublishingApplicationService,
                 postModerationApplicationService,
                 commentApplicationService,
-                postCounterApplicationService,
                 CLOCK
         );
     }
@@ -183,9 +177,11 @@ class PostControllerUnitTest {
                 "comment",
                 new Date(),
                 null,
+                0,
                 0
         );
-        when(postReadApplicationService.getPostDetail(actorUserId, postId)).thenReturn(detailView);
+        when(postReadApplicationService.viewPostDetail(actorUserId, postId, "auth:" + actorUserId, NOW))
+                .thenReturn(detailView);
         when(commentReadApplicationService.listRootComments(postId, "latest", rootCursor, 10))
                 .thenReturn(new CommentPageResult(List.of(commentView), "cursor-roots-1"));
         when(commentReadApplicationService.listReplies(postId, commentId, replyCursor, 10))
@@ -211,14 +207,7 @@ class PostControllerUnitTest {
             assertThat(response.id()).isEqualTo(commentId);
             assertThat(response.content()).isEqualTo("comment");
         });
-        verify(postReadApplicationService).getPostDetail(actorUserId, postId);
-        ArgumentCaptor<RecordPostViewCommand> viewCommandCaptor = ArgumentCaptor.forClass(RecordPostViewCommand.class);
-        verify(postCounterApplicationService).recordView(viewCommandCaptor.capture());
-        assertThat(viewCommandCaptor.getValue().postId()).isEqualTo(postId);
-        assertThat(viewCommandCaptor.getValue().viewerKey())
-                .isEqualTo("auth:" + actorUserId)
-                .doesNotContain("198.51.100.1");
-        assertThat(viewCommandCaptor.getValue().viewedAt()).isEqualTo(NOW);
+        verify(postReadApplicationService).viewPostDetail(actorUserId, postId, "auth:" + actorUserId, NOW);
         verify(commentReadApplicationService).listRootComments(postId, "latest", rootCursor, 10);
         verify(commentReadApplicationService).listReplies(postId, commentId, replyCursor, 10);
     }
@@ -245,17 +234,14 @@ class PostControllerUnitTest {
         request.setRemoteAddr("198.51.100.1");
         request.addHeader("X-Forwarded-For", "192.0.2.66");
         request.addHeader("User-Agent", "test-agent");
-        when(postReadApplicationService.getPostDetail(null, postId))
+        when(postReadApplicationService.viewPostDetail(
+                null, postId, "anon:198.51.100.1|test-agent", NOW))
                 .thenReturn(postDetailView(postId, authorUserId, categoryId, "detail"));
 
         controller.detail(null, request, postId);
 
-        ArgumentCaptor<RecordPostViewCommand> commandCaptor = ArgumentCaptor.forClass(RecordPostViewCommand.class);
-        verify(postCounterApplicationService).recordView(commandCaptor.capture());
-        assertThat(commandCaptor.getValue().postId()).isEqualTo(postId);
-        assertThat(commandCaptor.getValue().viewerKey())
-                .contains("198.51.100.1")
-                .doesNotContain("192.0.2.66");
+        verify(postReadApplicationService).viewPostDetail(
+                null, postId, "anon:198.51.100.1|test-agent", NOW);
     }
 
     @Test
@@ -267,16 +253,14 @@ class PostControllerUnitTest {
         request.setRemoteAddr(null);
         request.addHeader("X-Forwarded-For", "192.0.2.66");
         request.addHeader("User-Agent", "test-agent");
-        when(postReadApplicationService.getPostDetail(null, postId))
+        when(postReadApplicationService.viewPostDetail(
+                null, postId, "anon:unknown|test-agent", NOW))
                 .thenReturn(postDetailView(postId, authorUserId, categoryId, "detail"));
 
         controller.detail(null, request, postId);
 
-        ArgumentCaptor<RecordPostViewCommand> commandCaptor = ArgumentCaptor.forClass(RecordPostViewCommand.class);
-        verify(postCounterApplicationService).recordView(commandCaptor.capture());
-        assertThat(commandCaptor.getValue().viewerKey())
-                .isEqualTo("anon:unknown|test-agent")
-                .doesNotContain("192.0.2.66");
+        verify(postReadApplicationService).viewPostDetail(
+                null, postId, "anon:unknown|test-agent", NOW);
     }
 
     @Test
@@ -397,11 +381,11 @@ class PostControllerUnitTest {
         JsonNode summary = objectMapper.valueToTree(postSummaryView(postId, userId, categoryId, createTime, "title"));
         JsonNode detail = objectMapper.valueToTree(postDetailView(postId, userId, categoryId, "title"));
         JsonNode comment = objectMapper.valueToTree(new CommentResult(
-                uuid(21), userId, postId, uuid(22), null, null, "comment", createTime, null, 0));
+                uuid(21), userId, postId, uuid(22), null, null, "comment", createTime, null, 0, 0));
         JsonNode commentPage = objectMapper.valueToTree(new CommentPageResult(
                 List.of(new CommentResult(
                         uuid(21), userId, postId, uuid(22), null, null,
-                        "comment", createTime, null, 0)),
+                        "comment", createTime, null, 0, 0)),
                 "cursor-1"
         ));
 
@@ -421,12 +405,12 @@ class PostControllerUnitTest {
         );
         assertThat(fieldNames(comment)).containsExactlyInAnyOrder(
                 "id", "userId", "postId", "rootCommentId", "parentCommentId",
-                "replyToUserId", "content", "createTime", "updateTime", "editCount"
+                "replyToUserId", "content", "createTime", "updateTime", "editCount", "replyCount"
         );
         assertThat(fieldNames(commentPage)).containsExactlyInAnyOrder("items", "nextCursor");
         assertThat(fieldNames(commentPage.path("items").get(0))).containsExactlyInAnyOrder(
                 "id", "userId", "postId", "rootCommentId", "parentCommentId",
-                "replyToUserId", "content", "createTime", "updateTime", "editCount"
+                "replyToUserId", "content", "createTime", "updateTime", "editCount", "replyCount"
         );
     }
 

@@ -3,8 +3,11 @@ package com.nowcoder.community.content.infrastructure.persistence;
 import com.nowcoder.community.content.application.FeedCursorCodec;
 import com.nowcoder.community.content.application.PostFeedCache;
 import com.nowcoder.community.content.domain.repository.CategoryContentRepository;
+import org.springframework.dao.DataAccessException;
 import org.springframework.data.domain.Range;
 import org.springframework.data.redis.connection.Limit;
+import org.springframework.data.redis.core.RedisOperations;
+import org.springframework.data.redis.core.SessionCallback;
 import org.springframework.data.redis.core.StringRedisTemplate;
 import org.springframework.data.redis.core.script.DefaultRedisScript;
 import org.springframework.stereotype.Repository;
@@ -182,6 +185,18 @@ public class RedisPostFeedCache implements PostFeedCache {
     }
 
     @Override
+    public void upsertGlobalHotBatch(List<HotProjectionUpdate> updates, String rankVersion) {
+        upsertProjectionBatch(GLOBAL_HOT_KEY, updates);
+    }
+
+    @Override
+    public void upsertBoardHotBatch(UUID boardId, List<HotProjectionUpdate> updates, String rankVersion) {
+        if (boardId != null) {
+            upsertProjectionBatch(boardKey(boardId), updates);
+        }
+    }
+
+    @Override
     public void writeRankVersion(String rankVersion) {
         if (!StringUtils.hasText(rankVersion)) {
             return;
@@ -293,26 +308,70 @@ public class RedisPostFeedCache implements PostFeedCache {
         if (!validProjectionEntry(entry)) {
             return;
         }
-        UUID postId = entry.postId();
-        String member = projectionMember(entry);
         redisTemplate.execute(
                 UPSERT_PROJECTION_SCRIPT,
-                List.of(
-                        feedKey,
-                        terminalMemberKey(feedKey, postId),
-                        versionMemberKey(feedKey, postId),
-                        scoreVersionMemberKey(feedKey, postId),
-                        projectionKey(feedKey),
-                        projectionMemberKey(feedKey, postId),
-                        projectionEpochKey(feedKey)
-                ),
+                projectionKeys(feedKey, entry.postId()),
+                projectionArgs(entry, aggregateVersion, scoreVersion)
+        );
+    }
+
+    private void upsertProjectionBatch(String feedKey, List<HotProjectionUpdate> updates) {
+        if (updates == null || updates.isEmpty()) {
+            return;
+        }
+        List<HotProjectionUpdate> validUpdates = new ArrayList<>(updates.size());
+        for (HotProjectionUpdate update : updates) {
+            if (update != null && validProjectionEntry(update.entry())) {
+                validUpdates.add(update);
+            }
+        }
+        if (validUpdates.isEmpty()) {
+            return;
+        }
+        redisTemplate.executePipelined(new SessionCallback<List<Object>>() {
+            @Override
+            @SuppressWarnings("unchecked")
+            public <K, V> List<Object> execute(RedisOperations<K, V> operations) throws DataAccessException {
+                RedisOperations<String, String> redisOperations = (RedisOperations<String, String>) operations;
+                for (HotProjectionUpdate update : validUpdates) {
+                    HotProjectionEntry entry = update.entry();
+                    redisOperations.execute(
+                            UPSERT_PROJECTION_SCRIPT,
+                            projectionKeys(feedKey, entry.postId()),
+                            projectionArgs(entry, update.aggregateVersion(), update.scoreVersion())
+                    );
+                }
+                return null;
+            }
+        });
+    }
+
+    private static List<String> projectionKeys(String feedKey, UUID postId) {
+        return List.of(
+                feedKey,
+                terminalMemberKey(feedKey, postId),
+                versionMemberKey(feedKey, postId),
+                scoreVersionMemberKey(feedKey, postId),
+                projectionKey(feedKey),
+                projectionMemberKey(feedKey, postId),
+                projectionEpochKey(feedKey)
+        );
+    }
+
+    private static Object[] projectionArgs(
+            HotProjectionEntry entry,
+            long aggregateVersion,
+            long scoreVersion
+    ) {
+        UUID postId = entry.postId();
+        return new Object[]{
                 postId.toString(),
                 Double.toString(entry.score()),
                 Long.toString(Math.max(0L, aggregateVersion)),
                 Long.toString(Math.max(0L, scoreVersion)),
                 TERMINAL_FENCE_TTL_SECONDS,
-                member
-        );
+                projectionMember(entry)
+        };
     }
 
     private void removeFromScope(String feedKey, UUID postId, long minimumVersion) {
@@ -525,27 +584,27 @@ public class RedisPostFeedCache implements PostFeedCache {
         return BOARD_HOT_KEY_PREFIX + boardId;
     }
 
-    private String projectionKey(String feedKey) {
+    private static String projectionKey(String feedKey) {
         return PROJECTION_KEY_PREFIX + "{" + feedKey + "}";
     }
 
-    private String projectionMemberKey(String feedKey, UUID postId) {
+    private static String projectionMemberKey(String feedKey, UUID postId) {
         return PROJECTION_MEMBER_KEY_PREFIX + "{" + feedKey + "}:" + postId;
     }
 
-    private String projectionEpochKey(String feedKey) {
+    private static String projectionEpochKey(String feedKey) {
         return PROJECTION_EPOCH_KEY_PREFIX + "{" + feedKey + "}";
     }
 
-    private String terminalMemberKey(String feedKey, UUID postId) {
+    private static String terminalMemberKey(String feedKey, UUID postId) {
         return TERMINAL_MEMBER_KEY_PREFIX + "{" + feedKey + "}:" + postId;
     }
 
-    private String versionMemberKey(String feedKey, UUID postId) {
+    private static String versionMemberKey(String feedKey, UUID postId) {
         return VERSION_MEMBER_KEY_PREFIX + "{" + feedKey + "}:" + postId;
     }
 
-    private String scoreVersionMemberKey(String feedKey, UUID postId) {
+    private static String scoreVersionMemberKey(String feedKey, UUID postId) {
         return SCORE_VERSION_MEMBER_KEY_PREFIX + "{" + feedKey + "}:" + postId;
     }
 

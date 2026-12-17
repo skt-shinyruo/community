@@ -27,7 +27,7 @@ public final class OssObjectAccessPolicy {
         if (normalizedActorId == null) {
             return false;
         }
-        if (isOwner(object, normalizedActorId)) {
+        if (isOwnerNormalized(object, normalizedActorId)) {
             return true;
         }
         if (grants == null || grants.isEmpty()) {
@@ -39,12 +39,16 @@ public final class OssObjectAccessPolicy {
     }
 
     public boolean canManage(OssObject object, String actorId) {
-        Objects.requireNonNull(object, "object");
-        String normalizedActorId = normalizeActorId(actorId);
-        return normalizedActorId != null && isOwner(object, normalizedActorId);
+        return isOwner(object, actorId);
     }
 
-    private boolean isOwner(OssObject object, String actorId) {
+    public boolean isOwner(OssObject object, String actorId) {
+        Objects.requireNonNull(object, "object");
+        String normalizedActorId = normalizeActorId(actorId);
+        return normalizedActorId != null && isOwnerNormalized(object, normalizedActorId);
+    }
+
+    private boolean isOwnerNormalized(OssObject object, String actorId) {
         return USER_OWNER_TYPE.equals(object.ownerType()) && actorId.equals(object.ownerId());
     }
 

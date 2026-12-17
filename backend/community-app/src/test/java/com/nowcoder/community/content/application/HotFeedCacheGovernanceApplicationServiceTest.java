@@ -91,8 +91,10 @@ class HotFeedCacheGovernanceApplicationServiceTest {
         assertThat(result.warmedCount()).isEqualTo(2);
         assertThat(result.rankVersion()).isEqualTo("hot-v2");
         verify(postFeedCache).writeRankVersion("hot-v2");
-        verify(postFeedCache).upsertGlobalHot(projectionOf(first), "hot-v2", 7L, 3L);
-        verify(postFeedCache).upsertGlobalHot(projectionOf(second), "hot-v2", 7L, 3L);
+        verify(postFeedCache).upsertGlobalHotBatch(List.of(
+                new PostFeedCache.HotProjectionUpdate(projectionOf(first), 7L, 3L),
+                new PostFeedCache.HotProjectionUpdate(projectionOf(second), 7L, 3L)
+        ), "hot-v2");
         verify(postFeedSummaryLoader).prewarmCurrentPosts(posts);
         verify(postFeedCache).writeLastPrewarmAt(org.mockito.ArgumentMatchers.eq("global"), org.mockito.ArgumentMatchers.isNull(), any(Instant.class));
     }
@@ -112,7 +114,9 @@ class HotFeedCacheGovernanceApplicationServiceTest {
         assertThat(result.scope()).isEqualTo("board");
         assertThat(result.boardId()).isEqualTo(boardId);
         assertThat(result.loadedCount()).isEqualTo(1);
-        verify(postFeedCache).upsertBoardHot(boardId, projectionOf(post), "hot-v2", 7L, 3L);
+        verify(postFeedCache).upsertBoardHotBatch(boardId, List.of(
+                new PostFeedCache.HotProjectionUpdate(projectionOf(post), 7L, 3L)
+        ), "hot-v2");
         verify(postFeedSummaryLoader).prewarmCurrentPosts(posts);
     }
 

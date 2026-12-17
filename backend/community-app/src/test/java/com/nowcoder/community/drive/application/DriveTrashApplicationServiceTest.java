@@ -216,13 +216,9 @@ class DriveTrashApplicationServiceTest {
             calls.add("find-root");
             return Optional.of(folder);
         });
-        when(entryRepository.listDescendantIds(spaceId, folderId)).thenAnswer(invocation -> {
-            calls.add("list-descendants");
-            return List.of(fileId);
-        });
-        when(entryRepository.findById(spaceId, fileId)).thenAnswer(invocation -> {
-            calls.add("find-file");
-            return Optional.of(file);
+        when(entryRepository.findDescendants(spaceId, folderId)).thenAnswer(invocation -> {
+            calls.add("find-descendants");
+            return List.of(file);
         });
         when(entryRepository.markDeletedIfTrashed(any(DriveEntry.class))).thenAnswer(invocation -> {
             DriveEntry deleted = invocation.getArgument(0);
@@ -265,8 +261,7 @@ class DriveTrashApplicationServiceTest {
                 "find-space",
                 "lock-space",
                 "find-root",
-                "list-descendants",
-                "find-file",
+                "find-descendants",
                 "cas-folder",
                 "cas-file",
                 "save-space",
@@ -293,7 +288,7 @@ class DriveTrashApplicationServiceTest {
         when(spaceRepository.lockById(spaceId)).thenReturn(space);
         when(spaceRepository.findById(spaceId)).thenReturn(Optional.of(space));
         when(entryRepository.findById(spaceId, fileId)).thenReturn(Optional.of(file));
-        when(entryRepository.listDescendantIds(spaceId, fileId)).thenReturn(List.of());
+        when(entryRepository.findDescendants(spaceId, fileId)).thenReturn(List.of());
         when(entryRepository.markDeletedIfTrashed(any(DriveEntry.class))).thenReturn(false);
         DriveTrashApplicationService service = new DriveTrashApplicationService(
                 spaceRepository,
@@ -346,9 +341,7 @@ class DriveTrashApplicationServiceTest {
         when(spaceRepository.lockById(spaceId)).thenReturn(space);
         when(spaceRepository.findById(spaceId)).thenReturn(Optional.of(space));
         when(entryRepository.findById(spaceId, folderId)).thenReturn(Optional.of(folder));
-        when(entryRepository.listDescendantIds(spaceId, folderId)).thenReturn(List.of(oldFileId, winnerFileId));
-        when(entryRepository.findById(spaceId, oldFileId)).thenReturn(Optional.of(oldFile));
-        when(entryRepository.findById(spaceId, winnerFileId)).thenReturn(Optional.of(winnerFile));
+        when(entryRepository.findDescendants(spaceId, folderId)).thenReturn(List.of(oldFile, winnerFile));
         when(entryRepository.markDeletedIfTrashed(any(DriveEntry.class))).thenReturn(true);
         doAnswer(invocation -> {
             savedSpace.set(invocation.getArgument(0));

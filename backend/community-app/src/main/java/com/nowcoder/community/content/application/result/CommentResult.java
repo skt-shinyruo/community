@@ -13,6 +13,7 @@ public record CommentResult(
         String content,
         Date createTime,
         Date updateTime,
-        int editCount
+        int editCount,
+        int replyCount
 ) {
 }

@@ -89,6 +89,15 @@
           </foreach>
     </select>
 
+    <select id="selectDiscussPostsByIdsAllowDeleted" resultType="com.nowcoder.community.content.domain.model.DiscussPost">
+        select <include refid="selectFields"></include>
+        from discuss_post
+        where id in
+        <foreach collection="postIds" item="pid" open="(" separator="," close=")">
+            #{pid, jdbcType=BINARY}
+        </foreach>
+    </select>
+
     <select id="selectRecentVisiblePostsByAuthorIds" resultType="com.nowcoder.community.content.domain.model.DiscussPost">
         select <include refid="selectFields"></include>
         from discuss_post

@@ -47,14 +47,14 @@ class CommentServiceTest {
         Date boundaryTime = new Date(1_234L);
         UUID boundaryId = uuid(302);
         CommentDataObject row = aComment().id(uuid(303)).postId(postId).buildDataObject();
-        when(commentMapper.selectRootCommentsAfter(postId, boundaryTime, boundaryId, 1, 51))
+        when(commentMapper.selectRootCommentsAfter(postId, boundaryTime, boundaryId, 1, 200))
                 .thenReturn(List.of(row));
 
         List<Comment> rows = service.listRootCommentsAfter(postId, boundaryTime, boundaryId, 1, 999);
 
         assertThat(rows).extracting(Comment::getId).containsExactly(uuid(303));
-        verify(postContentPort).getById(postId);
-        verify(commentMapper).selectRootCommentsAfter(postId, boundaryTime, boundaryId, 1, 51);
+        verifyNoInteractions(postContentPort);
+        verify(commentMapper).selectRootCommentsAfter(postId, boundaryTime, boundaryId, 1, 200);
     }
 
     @Test
@@ -63,11 +63,11 @@ class CommentServiceTest {
         PostContentRepository postContentPort = mock(PostContentRepository.class);
         MyBatisCommentContentRepository service = new MyBatisCommentContentRepository(commentMapper, postContentPort);
         UUID postId = uuid(304);
-        when(commentMapper.selectRootCommentsAfter(postId, null, null, 0, 51)).thenReturn(List.of());
+        when(commentMapper.selectRootCommentsAfter(postId, null, null, 0, 200)).thenReturn(List.of());
 
         service.listRootCommentsAfter(postId, null, null, 99, 999);
 
-        verify(commentMapper).selectRootCommentsAfter(postId, null, null, 0, 51);
+        verify(commentMapper).selectRootCommentsAfter(postId, null, null, 0, 200);
     }
 
     @Test

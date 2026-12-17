@@ -518,6 +518,47 @@ describe('UserProfileView route contract', () => {
     expect(profileRequests).toEqual([`/api/users/${previousUserId}`, `/api/users/${currentUserId}`])
   })
 
+  it('updates follow state locally without refetching profile data', async () => {
+    const profileUserId = '88888888-8888-7888-8888-888888888888'
+    const viewerId = 'aaaaaaaa-aaaa-7aaa-8aaa-aaaaaaaaaaaa'
+    authState.accessToken = 'viewer-token'
+    authState.userId = viewerId
+    authState.authed = true
+    authState.identityUserId = viewerId
+    vi.mocked(http.get).mockImplementation((url) => {
+      if (url === `/api/users/${profileUserId}`) {
+        return Promise.resolve(okResult({ id: profileUserId, username: 'alice', followerCount: 5 }))
+      }
+      if (url === `/api/users/${profileUserId}/recent-posts`) return Promise.resolve(okResult([]))
+      if (url === `/api/users/${profileUserId}/recent-comments`) return Promise.resolve(okResult([]))
+      return Promise.resolve(okResult({}))
+    })
+    vi.mocked(getFollowStatus).mockResolvedValue({ data: false, traceId: 'trace-follow-status-false' })
+    vi.mocked(followUser).mockResolvedValue({ traceId: 'trace-follow' })
+    vi.mocked(unfollowUser).mockResolvedValue({ traceId: 'trace-unfollow' })
+
+    const wrapper = mountProfile(profileUserId)
+    await flushPromises()
+    const initialGetCalls = vi.mocked(http.get).mock.calls.length
+
+    await wrapper.vm.actions.follow()
+    await flushPromises()
+
+    expect(followUser).toHaveBeenCalledWith(3, profileUserId)
+    expect(wrapper.vm.model.followStatus).toBe(true)
+    expect(wrapper.vm.model.followStatusState).toBe('ready')
+    expect(wrapper.vm.model.profile.followerCount).toBe(6)
+    expect(vi.mocked(http.get).mock.calls.length).toBe(initialGetCalls)
+
+    await wrapper.vm.actions.unfollow()
+    await flushPromises()
+
+    expect(unfollowUser).toHaveBeenCalledWith(3, profileUserId)
+    expect(wrapper.vm.model.followStatus).toBe(false)
+    expect(wrapper.vm.model.profile.followerCount).toBe(5)
+    expect(vi.mocked(http.get).mock.calls.length).toBe(initialGetCalls)
+  })
+
   it('does not apply an old block mutation to a replacement account', async () => {
     const profileUserId = '77777777-7777-7777-8777-777777777777'
     const previousViewerId = 'aaaaaaaa-aaaa-7aaa-8aaa-aaaaaaaaaaaa'

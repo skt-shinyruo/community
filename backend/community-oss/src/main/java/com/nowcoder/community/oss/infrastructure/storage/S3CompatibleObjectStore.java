@@ -82,6 +82,25 @@ public class S3CompatibleObjectStore implements ObjectStore {
     }
 
     @Override
+    public StoredObject getRange(String bucket, String key, long offset, long length) {
+        if (offset < 0 || length <= 0) {
+            throw new IllegalArgumentException("invalid byte range");
+        }
+        long end = offset + length - 1;
+        GetObjectRequest request = GetObjectRequest.builder()
+                .bucket(bucket)
+                .key(key)
+                .range("bytes=" + offset + "-" + end)
+                .build();
+        ResponseInputStream<GetObjectResponse> response = s3Client.getObject(request);
+        return new StoredObject(
+                response,
+                response.response().contentType(),
+                response.response().contentLength()
+        );
+    }
+
+    @Override
     public void delete(String bucket, String key) {
         s3Client.deleteObject(DeleteObjectRequest.builder()
                 .bucket(bucket)

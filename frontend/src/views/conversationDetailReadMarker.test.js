@@ -19,6 +19,21 @@ function message(seq, { fromId = 'other' } = {}) {
   return { id: `m-${seq}`, seq, fromId, toId: 'me', content: `msg-${seq}`, clientMsgId: '', createTime: seq }
 }
 
+function deferredVoid() {
+  /** @type {{ resolve?: () => void, reject?: (reason?: unknown) => void }} */
+  const handles = {}
+  /** @type {Promise<void>} */
+  const promise = new Promise((resolve, reject) => {
+    handles.resolve = () => resolve(/** @type {void} */ (/** @type {unknown} */ ({})))
+    handles.reject = reject
+  })
+  return {
+    promise,
+    resolve: () => handles.resolve?.(),
+    reject: (reason) => handles.reject?.(reason)
+  }
+}
+
 describe('createConversationReadMarker', () => {
   beforeEach(() => {
     vi.clearAllMocks()
@@ -138,5 +153,89 @@ describe('createConversationReadMarker', () => {
     const marker = createConversationReadMarker()
 
     await expect(marker.advanceAndReport('conv-1', [message(1)])).resolves.toBeUndefined()
+  })
+
+  it('coalesces pending advances to the latest seq while one report is in flight', async () => {
+    const first = deferredVoid()
+    vi.mocked(markImConversationRead).mockReturnValueOnce(first.promise)
+    const marker = createConversationReadMarker()
+
+    const firstRun = marker.advanceAndReport('conv-1', [message(1)])
+    expect(markImConversationRead).toHaveBeenCalledTimes(1)
+    expect(markImConversationRead).toHaveBeenLastCalledWith('conv-1', 1)
+
+    const secondRun = marker.advanceAndReport('conv-1', [message(1), message(2)])
+    const thirdRun = marker.advanceAndReport('conv-1', [message(1), message(2), message(3)])
+    // 在途期间的连续推进只排队最新水位，不逐个发 HTTP。
+    expect(markImConversationRead).toHaveBeenCalledTimes(1)
+
+    first.resolve()
+    await Promise.all([firstRun, secondRun, thirdRun])
+
+    expect(vi.mocked(markImConversationRead).mock.calls).toEqual([
+      ['conv-1', 1],
+      ['conv-1', 3]
+    ])
+  })
+
+  it('never regresses a queued seq when reset re-anchors lower while a report is in flight', async () => {
+    const first = deferredVoid()
+    vi.mocked(markImConversationRead).mockReturnValueOnce(first.promise)
+    const marker = createConversationReadMarker()
+    const items = Array.from({ length: 5 }, (_, index) => message(index + 1))
+
+    const firstRun = marker.advanceAndReport('conv-1', items.slice(0, 3))
+    const queuedRun = marker.advanceAndReport('conv-1', items)
+    marker.reset()
+    void marker.anchorAndReport('conv-1', 2, items.slice(0, 2))
+
+    first.resolve()
+    await Promise.all([firstRun, queuedRun])
+
+    expect(vi.mocked(markImConversationRead).mock.calls).toEqual([
+      ['conv-1', 3],
+      ['conv-1', 5]
+    ])
+  })
+
+  it('reset preserves the previous conversation pending receipt while starting the new conversation', async () => {
+    const first = deferredVoid()
+    vi.mocked(markImConversationRead).mockReturnValueOnce(first.promise)
+    const marker = createConversationReadMarker()
+
+    const conv1Run = marker.advanceAndReport('conv-1', [message(1)])
+    marker.advanceAndReport('conv-1', [message(1), message(2)])
+    marker.reset()
+    await marker.anchorAndReport('conv-2', 1, [message(1)])
+
+    expect(vi.mocked(markImConversationRead).mock.calls).toEqual([
+      ['conv-1', 1],
+      ['conv-2', 1]
+    ])
+
+    first.resolve()
+    await conv1Run
+
+    expect(vi.mocked(markImConversationRead).mock.calls).toEqual([
+      ['conv-1', 1],
+      ['conv-2', 1],
+      ['conv-1', 2]
+    ])
+  })
+
+  it('continues with the queued latest seq after an in-flight report fails', async () => {
+    const first = deferredVoid()
+    vi.mocked(markImConversationRead).mockReturnValueOnce(first.promise)
+    const marker = createConversationReadMarker()
+
+    const firstRun = marker.advanceAndReport('conv-1', [message(1)])
+    const queuedRun = marker.advanceAndReport('conv-1', [message(1), message(2)])
+    first.reject(new Error('标记已读失败'))
+    await expect(Promise.all([firstRun, queuedRun])).resolves.toEqual([undefined, undefined])
+
+    expect(vi.mocked(markImConversationRead).mock.calls).toEqual([
+      ['conv-1', 1],
+      ['conv-1', 2]
+    ])
   })
 })

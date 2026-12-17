@@ -216,7 +216,7 @@ describe('DriveView', () => {
     await findTab(wrapper, '分享管理').trigger('click')
     await flushPromises()
 
-    expect(wrapper.text()).toContain('部分网盘数据加载失败：shares unavailable')
+    expect(wrapper.text()).toContain('shares unavailable')
 
     await findTab(wrapper, '我的文件').trigger('click')
     await flushPromises()

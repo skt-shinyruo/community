@@ -5,6 +5,7 @@ import com.nowcoder.community.content.domain.repository.CommentContentRepository
 import com.nowcoder.community.content.domain.repository.PostContentRepository;
 import com.nowcoder.community.content.domain.model.Comment;
 import com.nowcoder.community.content.infrastructure.persistence.dataobject.CommentDataObject;
+import com.nowcoder.community.content.infrastructure.persistence.dataobject.CommentReplyCountDataObject;
 import com.nowcoder.community.content.infrastructure.persistence.mapper.CommentMapper;
 import com.nowcoder.community.common.pagination.Pagination;
 import org.springframework.stereotype.Service;
@@ -23,6 +24,7 @@ import static com.nowcoder.community.content.exception.ContentErrorCode.COMMENT_
 public class MyBatisCommentContentRepository implements CommentContentRepository {
 
     private static final int MAX_PAGE_SIZE = 50;
+    private static final int MAX_ROOT_CANDIDATE_SIZE = 200;
 
     private final CommentMapper commentMapper;
     private final PostContentRepository postContentPort;
@@ -44,14 +46,32 @@ public class MyBatisCommentContentRepository implements CommentContentRepository
             return List.of();
         }
         validateBoundaryPair(boundaryTime, boundaryId);
-        postContentPort.getById(postId);
         return toAggregates(commentMapper.selectRootCommentsAfter(
                 postId,
                 boundaryTime,
                 boundaryId,
                 normalizeOrderDirection(orderDirection),
-                normalizeKeysetFetchLimit(limit)
+                normalizeRootFetchLimit(limit)
         ));
+    }
+
+    @Override
+    public List<Comment> listRootCommentCandidates(UUID postId, int limit) {
+        if (postId == null) {
+            return List.of();
+        }
+        return toAggregates(commentMapper.selectRootCommentCandidates(
+                postId,
+                normalizeRootFetchLimit(limit)
+        ));
+    }
+
+    @Override
+    public List<Comment> listRootCommentsByIds(List<UUID> commentIds) {
+        if (commentIds == null || commentIds.isEmpty()) {
+            return List.of();
+        }
+        return toAggregates(commentMapper.selectRootCommentsByIds(commentIds));
     }
 
     private static int normalizeOrderDirection(int orderDirection) {
@@ -113,6 +133,24 @@ public class MyBatisCommentContentRepository implements CommentContentRepository
     }
 
     @Override
+    public Map<UUID, Integer> countActiveRepliesByRootIds(List<UUID> rootCommentIds) {
+        Map<UUID, Integer> counts = new HashMap<>();
+        if (rootCommentIds == null || rootCommentIds.isEmpty()) {
+            return counts;
+        }
+        List<CommentReplyCountDataObject> rows = commentMapper.countActiveRepliesByRootIds(rootCommentIds);
+        if (rows == null || rows.isEmpty()) {
+            return counts;
+        }
+        for (CommentReplyCountDataObject row : rows) {
+            if (row != null && row.getRootCommentId() != null) {
+                counts.put(row.getRootCommentId(), Math.max(0, row.getReplyCount()));
+            }
+        }
+        return counts;
+    }
+
+    @Override
     public Map<UUID, Comment> getLatestPostActivitiesByPostIds(List<UUID> postIds) {
         Map<UUID, Comment> map = new HashMap<>();
         if (postIds == null || postIds.isEmpty()) {
@@ -145,6 +183,10 @@ public class MyBatisCommentContentRepository implements CommentContentRepository
 
     private static int normalizeKeysetFetchLimit(int limit) {
         return Math.min(MAX_PAGE_SIZE + 1, Math.max(1, limit));
+    }
+
+    private static int normalizeRootFetchLimit(int limit) {
+        return Math.min(MAX_ROOT_CANDIDATE_SIZE, Math.max(1, limit));
     }
 
     private static void validateBoundaryPair(Date boundaryTime, UUID boundaryId) {

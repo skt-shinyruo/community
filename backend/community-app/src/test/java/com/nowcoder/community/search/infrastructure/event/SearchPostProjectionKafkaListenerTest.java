@@ -10,6 +10,7 @@ import com.nowcoder.community.content.contracts.event.PostScorePayload;
 import com.nowcoder.community.content.infrastructure.event.JacksonContentContractEventCodec;
 import com.nowcoder.community.search.application.SearchPostProjectionApplicationService;
 import com.nowcoder.community.search.application.SearchPostProjectionApplicationService.ProjectPostCommand;
+import com.nowcoder.community.search.application.SearchPostProjectionApplicationService.UpdatePostScoreCommand;
 import org.junit.jupiter.api.Test;
 import org.mockito.ArgumentCaptor;
 
@@ -68,7 +69,20 @@ class SearchPostProjectionKafkaListenerTest {
     }
 
     @Test
-    void postScoreUpdatedShouldProjectUsingPostAggregateVersionInsteadOfScoreVersion() {
+    void postPublishedShouldDelegateToFullProjection() {
+        SearchPostProjectionApplicationService applicationService = mock(SearchPostProjectionApplicationService.class);
+        SearchPostProjectionKafkaListener listener = new SearchPostProjectionKafkaListener(contractEventCodec, applicationService);
+        PostPayload payload = new PostPayload(
+                uuid(100), null, null, null, null, null, 0, 0, null, null, null, 0L, 0L);
+
+        listener.onContentEvent(contentEvent("evt-post-published", ContentEventTypes.POST_PUBLISHED, 7L, payload));
+
+        verify(applicationService).projectPost(new ProjectPostCommand(uuid(100), "evt-post-published", 7L));
+        verify(applicationService, org.mockito.Mockito.never()).updatePostScore(org.mockito.ArgumentMatchers.any());
+    }
+
+    @Test
+    void postScoreUpdatedShouldUpdateOnlyScoreWithoutReloadingPost() {
         SearchPostProjectionApplicationService applicationService = mock(SearchPostProjectionApplicationService.class);
         SearchPostProjectionKafkaListener listener = new SearchPostProjectionKafkaListener(contractEventCodec, applicationService);
 
@@ -79,7 +93,9 @@ class SearchPostProjectionKafkaListenerTest {
                 new PostScorePayload(uuid(102), 42L, 9L, 17.5)
         ));
 
-        verify(applicationService).projectPost(new ProjectPostCommand(uuid(102), "evt-score-9", 42L));
+        verify(applicationService).updatePostScore(
+                new UpdatePostScoreCommand(uuid(102), "evt-score-9", 42L, 9L, 17.5));
+        verify(applicationService, org.mockito.Mockito.never()).projectPost(org.mockito.ArgumentMatchers.any());
     }
 
     @Test

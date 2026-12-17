@@ -399,7 +399,7 @@ describe('PostsView', () => {
     expect(tabs.props()).toMatchObject({ tabs: ORDER_TABS })
   })
 
-  it('switches the order tab and writes order=hot into the route query', async () => {
+  it('switches the order tab and writes order=hot into the route query without refetching the feed', async () => {
     const wrapper = mountView()
     await flushPromises()
 
@@ -412,12 +412,12 @@ describe('PostsView', () => {
 
     expect(routerState.replace).toHaveBeenCalledWith({ name: 'posts', query: { order: 'hot' } })
 
-    // 路由落地后按新查询重新加载，tabs 反映受控选中态
+    // 排序只改变展示切换，不重复请求同一份 feed；tabs 反映受控选中态
     vi.mocked(listGlobalFeed).mockClear()
     currentRoute().query = { order: 'hot' }
     await flushPromises()
 
-    expect(listGlobalFeed).toHaveBeenCalledTimes(1)
+    expect(listGlobalFeed).not.toHaveBeenCalled()
     expect(tabs.findAll('[role="tab"]')[1].attributes('aria-selected')).toBe('true')
   })
 

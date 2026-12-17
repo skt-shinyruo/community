@@ -87,6 +87,7 @@ const props = defineProps({
 const emit = defineEmits(['update:modelValue'])
 
 let nextClientId = 1
+let lastEmittedBlocks = null
 
 const blocks = ref(normalizeBlocks(props.modelValue))
 
@@ -168,7 +169,8 @@ function normalizeBlocks(value) {
 }
 
 function emitBlocks(nextBlocks) {
-  blocks.value = nextBlocks.map(normalizeBlock)
+  blocks.value = nextBlocks
+  lastEmittedBlocks = nextBlocks
   emit('update:modelValue', blocks.value)
 }
 
@@ -210,6 +212,11 @@ function addBlock(type) {
 watch(
   () => props.modelValue,
   (value) => {
+    if (value === lastEmittedBlocks) {
+      lastEmittedBlocks = null
+      return
+    }
+    lastEmittedBlocks = null
     blocks.value = normalizeBlocks(value)
   },
   { deep: true }

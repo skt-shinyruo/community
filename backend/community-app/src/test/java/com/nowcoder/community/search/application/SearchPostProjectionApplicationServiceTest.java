@@ -3,7 +3,9 @@ package com.nowcoder.community.search.application;
 import com.nowcoder.community.content.api.model.PostScanView;
 import com.nowcoder.community.content.api.query.PostScanQueryApi;
 import com.nowcoder.community.search.application.SearchApplicationService.DeleteIndexedPostCommand;
+import com.nowcoder.community.search.application.SearchApplicationService.UpdateIndexedPostScoreCommand;
 import com.nowcoder.community.search.application.SearchPostProjectionApplicationService.ProjectPostCommand;
+import com.nowcoder.community.search.application.SearchPostProjectionApplicationService.UpdatePostScoreCommand;
 import com.nowcoder.community.search.application.command.SyncPostProjectionCommand;
 import org.junit.jupiter.api.Test;
 import org.mockito.ArgumentCaptor;
@@ -74,6 +76,58 @@ class SearchPostProjectionApplicationServiceTest {
 
         service.projectPost(new ProjectPostCommand(uuid(101), "src-disabled", 1L));
 
+        verifyNoInteractions(postScanQueryApi, searchApplicationService);
+    }
+
+    @Test
+    void updatePostScoreShouldUpdateOnlyScoreWithoutReadingPostProjection() {
+        PostScanQueryApi postScanQueryApi = mock(PostScanQueryApi.class);
+        SearchApplicationService searchApplicationService = mock(SearchApplicationService.class);
+        SearchPostProjectionApplicationService service =
+                new SearchPostProjectionApplicationService(postScanQueryApi, searchApplicationService, new SearchPolicyProperties());
+
+        service.updatePostScore(new UpdatePostScoreCommand(uuid(101), "src-score", 7L, 3L, 17.5));
+
+        verifyNoInteractions(postScanQueryApi);
+        verify(searchApplicationService).updatePostScore(
+                new UpdateIndexedPostScoreCommand(uuid(101), 7L, 3L, 17.5));
+        verify(searchApplicationService, never()).syncPostProjection(org.mockito.ArgumentMatchers.any());
+        verify(searchApplicationService, never()).deletePost(org.mockito.ArgumentMatchers.any());
+    }
+
+    @Test
+    void updatePostScoreShouldSkipWhenProjectionDisabled() {
+        PostScanQueryApi postScanQueryApi = mock(PostScanQueryApi.class);
+        SearchApplicationService searchApplicationService = mock(SearchApplicationService.class);
+        SearchPolicyProperties policyProperties = new SearchPolicyProperties();
+        policyProperties.setProjectionEnabled(false);
+        SearchPostProjectionApplicationService service =
+                new SearchPostProjectionApplicationService(postScanQueryApi, searchApplicationService, policyProperties);
+
+        service.updatePostScore(new UpdatePostScoreCommand(uuid(101), "src-score", 7L, 3L, 17.5));
+
+        verifyNoInteractions(postScanQueryApi, searchApplicationService);
+    }
+
+    @Test
+    void updatePostScoreShouldRejectInvalidMetadata() {
+        PostScanQueryApi postScanQueryApi = mock(PostScanQueryApi.class);
+        SearchApplicationService searchApplicationService = mock(SearchApplicationService.class);
+        SearchPostProjectionApplicationService service =
+                new SearchPostProjectionApplicationService(postScanQueryApi, searchApplicationService, new SearchPolicyProperties());
+
+        assertThatThrownBy(() -> service.updatePostScore(
+                new UpdatePostScoreCommand(uuid(101), " ", 7L, 3L, 17.5)))
+                .isInstanceOf(IllegalArgumentException.class)
+                .hasMessageContaining("source metadata");
+        assertThatThrownBy(() -> service.updatePostScore(
+                new UpdatePostScoreCommand(uuid(101), "src", 0L, 3L, 17.5)))
+                .isInstanceOf(IllegalArgumentException.class)
+                .hasMessageContaining("source metadata");
+        assertThatThrownBy(() -> service.updatePostScore(
+                new UpdatePostScoreCommand(uuid(101), "src", 7L, 0L, 17.5)))
+                .isInstanceOf(IllegalArgumentException.class)
+                .hasMessageContaining("score projection");
         verifyNoInteractions(postScanQueryApi, searchApplicationService);
     }
 

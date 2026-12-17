@@ -6,9 +6,8 @@ import com.nowcoder.community.im.realtime.session.ImSessionProperties;
 import org.springframework.stereotype.Service;
 import org.springframework.util.StringUtils;
 
-import java.util.Iterator;
-import java.util.concurrent.ConcurrentHashMap;
-import java.util.concurrent.ConcurrentLinkedQueue;
+import java.util.LinkedHashMap;
+import java.util.Map;
 
 /**
  * Applies room fanout commands targeted at the local worker.
@@ -23,8 +22,13 @@ public class RoomFanoutTargetService {
 
     private final RoomFanoutCoalescer roomFanoutCoalescer;
     private final String localWorkerId;
-    private final ConcurrentHashMap<String, Boolean> acceptedSourceEventIds = new ConcurrentHashMap<>();
-    private final ConcurrentLinkedQueue<String> acceptedSourceEventOrder = new ConcurrentLinkedQueue<>();
+    private final Object acceptedSourceEventsLock = new Object();
+    private final Map<String, Boolean> acceptedSourceEventIds = new LinkedHashMap<>() {
+        @Override
+        protected boolean removeEldestEntry(Map.Entry<String, Boolean> eldest) {
+            return size() > MAX_RECENT_SOURCE_EVENTS;
+        }
+    };
 
     public RoomFanoutTargetService(
             RoomFanoutCoalescer roomFanoutCoalescer,
@@ -43,17 +47,19 @@ public class RoomFanoutTargetService {
             return RoomFanoutTargetResult.WRONG_TARGET;
         }
         String sourceEventId = command.sourceEventId().trim();
-        if (acceptedSourceEventIds.putIfAbsent(sourceEventId, Boolean.TRUE) != null) {
-            return RoomFanoutTargetResult.DUPLICATE;
+        synchronized (acceptedSourceEventsLock) {
+            if (acceptedSourceEventIds.putIfAbsent(sourceEventId, Boolean.TRUE) != null) {
+                return RoomFanoutTargetResult.DUPLICATE;
+            }
         }
         try {
             roomFanoutCoalescer.markRoomUpdated(command.roomId(), command.lastSeq());
         } catch (RuntimeException e) {
-            acceptedSourceEventIds.remove(sourceEventId, Boolean.TRUE);
+            synchronized (acceptedSourceEventsLock) {
+                acceptedSourceEventIds.remove(sourceEventId);
+            }
             throw e;
         }
-        acceptedSourceEventOrder.add(sourceEventId);
-        evictOldSourceEventIds();
         return RoomFanoutTargetResult.ACCEPTED;
     }
 
@@ -69,24 +75,4 @@ public class RoomFanoutTargetService {
         return StringUtils.hasText(value) ? value.trim() : fallback;
     }
 
-    private void evictOldSourceEventIds() {
-        int overflow = acceptedSourceEventIds.size() - MAX_RECENT_SOURCE_EVENTS;
-        for (int i = 0; i < overflow; i++) {
-            String sourceEventId = acceptedSourceEventOrder.poll();
-            if (sourceEventId == null) {
-                return;
-            }
-            acceptedSourceEventIds.remove(sourceEventId);
-        }
-        if (acceptedSourceEventOrder.size() <= MAX_RECENT_SOURCE_EVENTS * 2) {
-            return;
-        }
-        Iterator<String> iterator = acceptedSourceEventOrder.iterator();
-        while (iterator.hasNext()) {
-            String sourceEventId = iterator.next();
-            if (!acceptedSourceEventIds.containsKey(sourceEventId)) {
-                iterator.remove();
-            }
-        }
-    }
 }

@@ -25,6 +25,8 @@ grep -Fq '`auto_confirm_next_attempt_at` timestamp NULL DEFAULT NULL' "${schema}
 grep -Fq '`wallet_recovery_next_attempt_at` timestamp NULL DEFAULT NULL' "${schema}"
 grep -Fq 'KEY `idx_market_listing_public_page` (`create_time`,`listing_id`,`status`)' "${schema}"
 grep -Fq 'KEY `idx_market_inventory_listing_page` (`listing_id`,`inventory_unit_id`)' "${schema}"
+grep -Fq 'KEY `idx_market_inventory_reserved_order` (`reserved_order_id`,`status`,`inventory_unit_id`)' "${schema}"
+grep -Fq 'KEY `idx_notice_record_recipient_topic_status` (`recipient_user_id`,`topic`,`status`)' "${schema}"
 grep -Fq 'KEY `idx_market_order_auto_confirm` (`auto_confirm_next_attempt_at`,`order_id`,`status`,`auto_confirm_at`)' "${schema}"
 grep -Fq 'KEY `idx_market_order_wallet_recovery` (`status`,`wallet_recovery_next_attempt_at`,`order_id`)' "${schema}"
 grep -Fq 'CREATE TABLE `social_like_target_state`' "${schema}"
@@ -42,6 +44,8 @@ grep -Fq 'KEY `idx_refresh_family_revocation_expires` (`expires_at`)' "${schema}
 grep -Fq 'KEY `idx_discuss_post_feed_latest` (`status`,`type`,`create_time`,`id`)' "${schema}"
 grep -Fq 'KEY `idx_comment_root_cleanup` (`root_comment_id`,`status`,`create_time`,`id`)' "${schema}"
 grep -Fq 'KEY `idx_comment_user_recent` (`user_id`,`status`,`create_time`,`id`)' "${schema}"
+grep -Fq 'KEY `idx_comment_post_status_time` (`post_id`,`status`,`create_time`,`id`)' "${schema}"
+grep -Fq 'KEY `idx_post_bookmark_user_time` (`user_id`,`create_time`,`post_id`)' "${schema}"
 test "$(grep -Fc '`flush_revision` bigint unsigned NOT NULL DEFAULT '\''0'\''' "${schema}")" -eq 2
 grep -Fq 'CREATE TABLE `wallet_test_credit_quota`' "${schema}"
 grep -Fq 'CONSTRAINT `ck_wallet_test_credit_granted_nonnegative` CHECK ((`granted_amount` >= 0))' "${schema}"

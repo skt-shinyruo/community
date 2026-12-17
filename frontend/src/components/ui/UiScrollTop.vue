@@ -16,12 +16,15 @@
 import { ref, onMounted, onUnmounted } from 'vue'
 import { ArrowUp } from 'lucide-vue-next'
 import UiIconButton from './UiIconButton.vue'
+import { createRafScheduler } from '../../utils/rafScheduler'
 
 const visible = ref(false)
 
 function checkScroll() {
   visible.value = window.scrollY > 300
 }
+
+const scrollScheduler = createRafScheduler(checkScroll)
 
 function scrollToTop() {
   window.scrollTo({ top: 0, behavior: 'smooth' })
@@ -30,11 +33,12 @@ function scrollToTop() {
 onMounted(() => {
   // 挂载时即按当前滚动位置初始化显隐（例如恢复滚动位置后页面已在下方），不等到首次滚动事件。
   checkScroll()
-  window.addEventListener('scroll', checkScroll)
+  window.addEventListener('scroll', scrollScheduler.schedule, { passive: true })
 })
 
 onUnmounted(() => {
-  window.removeEventListener('scroll', checkScroll)
+  scrollScheduler.cancel()
+  window.removeEventListener('scroll', scrollScheduler.schedule)
 })
 </script>
 

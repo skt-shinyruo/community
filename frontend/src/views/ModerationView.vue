@@ -140,7 +140,13 @@
 
       <div class="moderation-modal-field">
         <div class="muted moderation-modal-label">理由（必填）</div>
-          <textarea v-model.trim="actionForm.reason" name="moderation-action-reason" class="input multiline" rows="3" placeholder="简要说明处置原因" :disabled="actionLoading" />
+        <UiTextarea
+          v-model.trim="actionForm.reason"
+          name="moderation-action-reason"
+          rows="3"
+          placeholder="简要说明处置原因"
+          :disabled="actionLoading"
+        />
       </div>
 
       <div v-if="actionNeedsDuration" class="moderation-modal-field">
@@ -193,6 +199,7 @@ import UiModal from '../components/ui/UiModal.vue'
 import UiSkeleton from '../components/ui/UiSkeleton.vue'
 import UiState from '../components/ui/UiState.vue'
 import UiPageHeader from '../components/ui/UiPageHeader.vue'
+import UiTextarea from '../components/ui/UiTextarea.vue'
 import { normalizeOpaqueId } from '../utils/opaqueId'
 import { mergeAppendedById } from '../utils/mergeById'
 import { formatTime } from '../utils/time'
@@ -633,14 +640,6 @@ onBeforeUnmount(() => {
   font-size: var(--text-sm);
   transition: border-color 0.2s ease, background-color 0.2s ease, box-shadow 0.2s ease;
   box-shadow: var(--shadow-sm);
-}
-
-.input.multiline {
-  height: auto;
-  padding: var(--control-padding-y) var(--control-padding-x);
-  line-height: var(--line-normal);
-  min-height: 100px;
-  resize: vertical;
 }
 
 .input:hover {

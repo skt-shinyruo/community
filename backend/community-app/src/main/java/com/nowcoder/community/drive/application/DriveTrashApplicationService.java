@@ -66,12 +66,13 @@ public class DriveTrashApplicationService {
         }
         Instant now = clock.instant();
         Instant deleteAfter = now.plusSeconds(TRASH_RETENTION_SECONDS);
-        List<DriveEntry> entries = entryWithDescendants(space.spaceId(), entry);
-        entries.forEach(item -> {
-            if (item.status() == DriveEntryStatus.ACTIVE) {
-                entryRepository.save(item.trash(entry.entryId(), now, deleteAfter));
-            }
-        });
+        List<UUID> activeEntryIds = entryWithDescendants(space.spaceId(), entry).stream()
+                .filter(item -> item.status() == DriveEntryStatus.ACTIVE)
+                .map(DriveEntry::entryId)
+                .toList();
+        if (!activeEntryIds.isEmpty()) {
+            entryRepository.trashActive(space.spaceId(), entry.entryId(), activeEntryIds, now, deleteAfter);
+        }
         return DriveEntryApplicationService.toEntryResult(loadEntry(space.spaceId(), entryId));
     }
 
@@ -91,12 +92,7 @@ public class DriveTrashApplicationService {
         Instant now = clock.instant();
         DriveEntry restored = entry.restore(targetParentId, now);
         entryRepository.save(restored);
-        entryRepository.listDescendantIds(space.spaceId(), entry.entryId()).stream()
-                .map(descendantId -> loadEntry(space.spaceId(), descendantId))
-                .filter(descendant -> descendant.status() == DriveEntryStatus.TRASHED)
-                .filter(descendant -> entry.entryId().equals(descendant.trashRootId()))
-                .map(descendant -> descendant.restore(descendant.parentId(), now))
-                .forEach(entryRepository::save);
+        entryRepository.restoreTrashedDescendants(space.spaceId(), entry.entryId(), now);
         return DriveEntryApplicationService.toEntryResult(restored);
     }
 
@@ -154,9 +150,7 @@ public class DriveTrashApplicationService {
     private List<DriveEntry> entryWithDescendants(UUID spaceId, DriveEntry entry) {
         List<DriveEntry> entries = new ArrayList<>();
         entries.add(entry);
-        entryRepository.listDescendantIds(spaceId, entry.entryId()).stream()
-                .map(descendantId -> loadEntry(spaceId, descendantId))
-                .forEach(entries::add);
+        entries.addAll(entryRepository.findDescendants(spaceId, entry.entryId()));
         return entries;
     }
 

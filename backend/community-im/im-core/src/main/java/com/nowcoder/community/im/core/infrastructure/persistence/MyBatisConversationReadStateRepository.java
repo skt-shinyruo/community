@@ -2,7 +2,6 @@ package com.nowcoder.community.im.core.infrastructure.persistence;
 
 import com.nowcoder.community.im.core.domain.repository.ConversationReadStateRepository;
 import com.nowcoder.community.im.core.infrastructure.persistence.mapper.ConversationReadStateMapper;
-import org.springframework.dao.DuplicateKeyException;
 import org.springframework.stereotype.Repository;
 
 import java.util.UUID;
@@ -24,14 +23,6 @@ public class MyBatisConversationReadStateRepository implements ConversationReadS
 
     @Override
     public void updateLastReadSeqMax(String conversationId, UUID userId, long lastReadSeq) {
-        int updated = mapper.updateLastReadSeqMax(conversationId, userId, lastReadSeq);
-        if (updated > 0) {
-            return;
-        }
-        try {
-            mapper.insert(conversationId, userId, lastReadSeq);
-        } catch (DuplicateKeyException ignore) {
-            mapper.updateLastReadSeqMax(conversationId, userId, lastReadSeq);
-        }
+        mapper.upsertLastReadSeqMax(conversationId, userId, lastReadSeq);
     }
 }

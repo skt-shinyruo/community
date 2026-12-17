@@ -1,5 +1,5 @@
 import { mount } from '@vue/test-utils'
-import { afterEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
 import UiScrollTop from './UiScrollTop.vue'
 
@@ -7,8 +7,10 @@ function setScrollY(value) {
   Object.defineProperty(window, 'scrollY', { value, configurable: true, writable: true })
 }
 
+const wrappers = []
+
 function mountScrollTop() {
-  return mount(UiScrollTop, {
+  const wrapper = mount(UiScrollTop, {
     global: {
       stubs: {
         UiIconButton: {
@@ -17,10 +19,30 @@ function mountScrollTop() {
       }
     }
   })
+  wrappers.push(wrapper)
+  return wrapper
 }
 
 describe('UiScrollTop', () => {
+  let pendingFrames = []
+
+  function flushFrames() {
+    const frames = pendingFrames.splice(0)
+    for (const frame of frames) frame(0)
+  }
+
+  beforeEach(() => {
+    pendingFrames = []
+    vi.stubGlobal('requestAnimationFrame', vi.fn((callback) => {
+      pendingFrames.push(callback)
+      return pendingFrames.length
+    }))
+    vi.stubGlobal('cancelAnimationFrame', vi.fn())
+  })
+
   afterEach(() => {
+    while (wrappers.length) wrappers.pop().unmount()
+    vi.unstubAllGlobals()
     setScrollY(0)
   })
 
@@ -47,6 +69,9 @@ describe('UiScrollTop', () => {
 
       setScrollY(500)
       window.dispatchEvent(new Event('scroll'))
+      window.dispatchEvent(new Event('scroll'))
+      expect(pendingFrames).toHaveLength(1)
+      flushFrames()
       await wrapper.vm.$nextTick()
       expect(wrapper.find('.scroll-top-stub').exists()).toBe(true)
 
@@ -55,6 +80,8 @@ describe('UiScrollTop', () => {
 
       setScrollY(0)
       window.dispatchEvent(new Event('scroll'))
+      expect(pendingFrames).toHaveLength(1)
+      flushFrames()
       await wrapper.vm.$nextTick()
       expect(wrapper.find('.scroll-top-stub').exists()).toBe(false)
     } finally {

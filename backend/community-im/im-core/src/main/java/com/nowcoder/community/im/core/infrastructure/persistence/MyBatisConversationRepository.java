@@ -2,7 +2,6 @@ package com.nowcoder.community.im.core.infrastructure.persistence;
 
 import com.nowcoder.community.im.core.domain.repository.ConversationRepository;
 import com.nowcoder.community.im.core.infrastructure.persistence.mapper.ConversationMapper;
-import org.springframework.dao.DuplicateKeyException;
 import org.springframework.stereotype.Repository;
 
 import java.util.UUID;
@@ -23,11 +22,7 @@ public class MyBatisConversationRepository implements ConversationRepository {
 
     @Override
     public void ensureExists(String conversationId, UUID userA, UUID userB) {
-        try {
-            mapper.insertConversation(conversationId, userA, userB);
-        } catch (DuplicateKeyException ignore) {
-            // idempotent: already exists
-        }
+        mapper.insertConversation(conversationId, userA, userB);
     }
 
     @Override

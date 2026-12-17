@@ -1,11 +1,9 @@
 package com.nowcoder.community.wallet.infrastructure.persistence;
 
-import com.nowcoder.community.wallet.infrastructure.persistence.mapper.*;
-
 import com.nowcoder.community.app.CommunityAppApplication;
 import com.nowcoder.community.common.id.BinaryUuidCodec;
-import com.nowcoder.community.wallet.infrastructure.persistence.dataobject.WalletLedgerItemDataObject;
-import com.nowcoder.community.wallet.infrastructure.persistence.mapper.WalletEntryMapper;
+import com.nowcoder.community.wallet.domain.model.WalletLedgerItem;
+import com.nowcoder.community.wallet.domain.repository.WalletLedgerRepository;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -31,7 +29,7 @@ class WalletEntryMapperPersistenceTest {
     private JdbcTemplate jdbcTemplate;
 
     @Autowired
-    private WalletEntryMapper walletEntryMapper;
+    private WalletLedgerRepository walletLedgerRepository;
 
 
     @BeforeEach
@@ -57,25 +55,25 @@ class WalletEntryMapperPersistenceTest {
         insertEntry(senderEntryId, txnId, senderAccountId, "DEBIT", 300L, 700L, "2026-05-18 10:00:00");
         insertEntry(receiverEntryId, txnId, receiverAccountId, "CREDIT", 300L, 300L, "2026-05-18 10:00:00");
 
-        List<WalletLedgerItemDataObject> rows = walletEntryMapper.selectRecentItemsByAccountId(senderAccountId, 12);
+        List<WalletLedgerItem> rows = walletLedgerRepository.findRecentItemsByAccountId(senderAccountId, 12);
 
         assertThat(rows).hasSize(1);
-        WalletLedgerItemDataObject row = rows.get(0);
-        assertThat(row.getEntryId()).isEqualTo(senderEntryId);
-        assertThat(row.getTxnId()).isEqualTo(txnId);
-        assertThat(row.getAccountId()).isEqualTo(senderAccountId);
-        assertThat(row.getDirection()).isEqualTo("DEBIT");
-        assertThat(row.getEntryAmount()).isEqualTo(300L);
-        assertThat(row.getBalanceAfter()).isEqualTo(700L);
-        assertThat(row.getRequestId()).isEqualTo("wallet:transfer:plan-test");
-        assertThat(row.getTxnType()).isEqualTo("TRANSFER");
-        assertThat(row.getBizType()).isEqualTo("TRANSFER");
-        assertThat(row.getBizId()).isEqualTo("wallet:transfer:plan-test");
-        assertThat(row.getStatus()).isEqualTo("SUCCEEDED");
-        assertThat(row.getRemark()).isEqualTo("transfer remark");
-        assertThat(row.getEntryCreateTime()).isNotNull();
-        assertThat(row.getEntryCreateTime().getTime()).isEqualTo(Timestamp.valueOf("2026-05-18 10:00:00").getTime());
-        assertThat(row.getCounterpartUserId()).isEqualTo(receiverUserId);
+        WalletLedgerItem row = rows.get(0);
+        assertThat(row.entryId()).isEqualTo(senderEntryId);
+        assertThat(row.txnId()).isEqualTo(txnId);
+        assertThat(row.accountId()).isEqualTo(senderAccountId);
+        assertThat(row.direction()).isEqualTo("DEBIT");
+        assertThat(row.entryAmount()).isEqualTo(300L);
+        assertThat(row.balanceAfter()).isEqualTo(700L);
+        assertThat(row.requestId()).isEqualTo("wallet:transfer:plan-test");
+        assertThat(row.txnType()).isEqualTo("TRANSFER");
+        assertThat(row.bizType()).isEqualTo("TRANSFER");
+        assertThat(row.bizId()).isEqualTo("wallet:transfer:plan-test");
+        assertThat(row.status()).isEqualTo("SUCCEEDED");
+        assertThat(row.remark()).isEqualTo("transfer remark");
+        assertThat(row.entryCreateTime()).isNotNull();
+        assertThat(row.entryCreateTime().getTime()).isEqualTo(Timestamp.valueOf("2026-05-18 10:00:00").getTime());
+        assertThat(row.counterpartUserId()).isEqualTo(receiverUserId);
     }
 
     @Test
@@ -97,11 +95,11 @@ class WalletEntryMapperPersistenceTest {
         insertEntry(UUID.fromString("00000000-0000-7000-8000-000000000717"), newTxnId, accountId, "CREDIT", 200L, 300L, "2026-05-18 11:00:00");
         insertEntry(UUID.fromString("00000000-0000-7000-8000-000000000718"), otherTxnId, otherAccountId, "CREDIT", 900L, 900L, "2026-05-18 12:00:00");
 
-        List<WalletLedgerItemDataObject> rows = walletEntryMapper.selectRecentItemsByAccountId(accountId, 1);
+        List<WalletLedgerItem> rows = walletLedgerRepository.findRecentItemsByAccountId(accountId, 1);
 
         assertThat(rows).hasSize(1);
-        assertThat(rows.get(0).getTxnId()).isEqualTo(newTxnId);
-        assertThat(rows.get(0).getRequestId()).isEqualTo("wallet:reward:new");
+        assertThat(rows.get(0).txnId()).isEqualTo(newTxnId);
+        assertThat(rows.get(0).requestId()).isEqualTo("wallet:reward:new");
     }
 
     private void insertUserAccount(UUID accountId, UUID userId, long balance) {

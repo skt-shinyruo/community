@@ -124,11 +124,8 @@ public class CommentReadApplicationService {
             Optional<CommentCursorCodec.Boundary> boundary,
             int requestedSize
     ) {
-        List<Comment> rows = commentContentPort.listRootCommentsAfter(
+        List<Comment> rows = commentContentPort.listRootCommentCandidates(
                 postId,
-                null,
-                null,
-                CommentContentRepository.ROOT_ORDER_LATEST,
                 HOT_CANDIDATE_LIMIT
         );
         if (rows.isEmpty()) {
@@ -151,7 +148,11 @@ public class CommentReadApplicationService {
         }
 
         boolean hasNext = candidates.size() > requestedSize;
-        List<Comment> pageRows = candidates.stream().limit(requestedSize).toList();
+        List<Comment> rankedPage = candidates.stream().limit(requestedSize).toList();
+        List<Comment> pageRows = loadFullRootComments(rankedPage);
+        if (pageRows.isEmpty()) {
+            return new CommentPageResult(List.of(), "");
+        }
         if (!hasNext) {
             return new CommentPageResult(toResults(pageRows), "");
         }
@@ -164,6 +165,31 @@ public class CommentReadApplicationService {
                 last.getId()
         );
         return new CommentPageResult(toResults(pageRows), nextCursor);
+    }
+
+    private List<Comment> loadFullRootComments(List<Comment> candidates) {
+        if (candidates == null || candidates.isEmpty()) {
+            return List.of();
+        }
+        List<UUID> ids = candidates.stream().map(Comment::getId).toList();
+        List<Comment> fullRows = commentContentPort.listRootCommentsByIds(ids);
+        if (fullRows == null || fullRows.isEmpty()) {
+            return List.of();
+        }
+        Map<UUID, Comment> fullById = new HashMap<>();
+        for (Comment full : fullRows) {
+            if (full != null && full.getId() != null) {
+                fullById.put(full.getId(), full);
+            }
+        }
+        List<Comment> ordered = new ArrayList<>(ids.size());
+        for (UUID id : ids) {
+            Comment full = fullById.get(id);
+            if (full != null) {
+                ordered.add(full);
+            }
+        }
+        return ordered;
     }
 
     private Map<UUID, Long> readCommentLikeCounts(List<Comment> rows) {
@@ -238,12 +264,23 @@ public class CommentReadApplicationService {
         if (rows == null || rows.isEmpty()) {
             return List.of();
         }
+        List<UUID> rootCommentIds = rows.stream()
+                .filter(comment -> comment.getParentCommentId() == null && comment.getId() != null)
+                .map(Comment::getId)
+                .toList();
+        Map<UUID, Integer> replyCounts = rootCommentIds.isEmpty()
+                ? Map.of()
+                : commentContentPort.countActiveRepliesByRootIds(rootCommentIds);
+        if (replyCounts == null) {
+            replyCounts = Map.of();
+        }
+        Map<UUID, Integer> resolvedReplyCounts = replyCounts;
         return rows.stream()
-                .map(this::toResult)
+                .map(comment -> toResult(comment, resolvedReplyCounts.getOrDefault(comment.getId(), 0)))
                 .toList();
     }
 
-    private CommentResult toResult(Comment comment) {
+    private CommentResult toResult(Comment comment, int replyCount) {
         return new CommentResult(
                 comment.getId(),
                 comment.getUserId(),
@@ -254,7 +291,8 @@ public class CommentReadApplicationService {
                 textCodec.decodeOnRead(comment.getContent()),
                 comment.getCreateTime(),
                 comment.getUpdateTime(),
-                comment.getEditCount()
+                comment.getEditCount(),
+                Math.max(0, replyCount)
         );
     }
 

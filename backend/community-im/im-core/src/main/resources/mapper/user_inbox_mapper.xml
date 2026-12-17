@@ -52,31 +52,6 @@
         </constructor>
     </resultMap>
 
-    <insert id="insertMissingRoomInboxRows">
-        insert into im_user_room_inbox(
-          user_id, room_id, last_seq, last_message_id, last_from_user_id, last_content,
-          last_message_created_at, last_read_seq, unread_count, sort_at
-        )
-        select m.user_id,
-               m.room_id,
-               #{seq},
-               #{messageId, jdbcType=BINARY},
-               #{fromUserId, jdbcType=BINARY},
-               #{content},
-               #{createdAt},
-               case when m.user_id = #{fromUserId, jdbcType=BINARY} then #{seq} else coalesce(s.last_read_seq, 0) end,
-               case when m.user_id = #{fromUserId, jdbcType=BINARY} then 0 else greatest(0, #{seq} - coalesce(s.last_read_seq, 0)) end,
-               #{createdAt}
-        from im_room_member m
-        left join im_room_read_state s on s.room_id = m.room_id and s.user_id = m.user_id
-        where m.room_id = #{roomId, jdbcType=BINARY}
-          and not exists (
-            select 1
-            from im_user_room_inbox i
-            where i.user_id = m.user_id and i.room_id = m.room_id
-          )
-    </insert>
-
     <update id="applyRoomMessage">
         update im_user_room_inbox
         set unread_count = case
@@ -87,7 +62,6 @@
             last_seq = #{seq},
             last_message_id = #{messageId, jdbcType=BINARY},
             last_from_user_id = #{fromUserId, jdbcType=BINARY},
-            last_content = #{content},
             last_message_created_at = #{createdAt},
             sort_at = #{createdAt},
             updated_at = current_timestamp
@@ -213,7 +187,7 @@
           and user_id = #{userId, jdbcType=BINARY}
     </select>
 
-    <insert id="insertConversationInbox">
+    <insert id="upsertConversationInbox">
         insert into im_user_conversation_inbox(
           user_id, conversation_id, peer_user_id, last_seq,
           last_message_id, last_from_user_id, last_to_user_id, last_content, last_message_created_at,
@@ -233,11 +207,8 @@
           #{unreadCount},
           #{createdAt}
         )
-    </insert>
-
-    <update id="updateConversationInbox">
-        update im_user_conversation_inbox
-        set peer_user_id = #{peerUserId, jdbcType=BINARY},
+        on duplicate key update
+            peer_user_id = #{peerUserId, jdbcType=BINARY},
             last_message_id = case when #{seq} &gt;= last_seq then #{messageId, jdbcType=BINARY} else last_message_id end,
             last_from_user_id = case when #{seq} &gt;= last_seq then #{fromUserId, jdbcType=BINARY} else last_from_user_id end,
             last_to_user_id = case when #{seq} &gt;= last_seq then #{toUserId, jdbcType=BINARY} else last_to_user_id end,
@@ -252,8 +223,6 @@
             sort_at = case when #{seq} &gt;= last_seq then #{createdAt} else sort_at end,
             last_seq = greatest(last_seq, #{seq}),
             updated_at = current_timestamp
-        where user_id = #{userId, jdbcType=BINARY}
-          and conversation_id = #{conversationId}
-    </update>
+    </insert>
 
 </mapper>

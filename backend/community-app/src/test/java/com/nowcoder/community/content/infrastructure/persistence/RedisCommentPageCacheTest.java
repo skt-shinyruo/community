@@ -177,6 +177,7 @@ class RedisCommentPageCacheTest {
                 "cached",
                 new Date(1_000),
                 null,
+                0,
                 0
         );
     }
@@ -186,11 +187,11 @@ class RedisCommentPageCacheTest {
     }
 
     private static String pageKey(UUID postId, CommentSort sort, int size) {
-        return "comment:root-page:v4:" + postId + ":sort:" + sort.name().toLowerCase() + ":cursor:initial:size:" + size;
+        return "comment:root-page:v5:" + postId + ":sort:" + sort.name().toLowerCase() + ":cursor:initial:size:" + size;
     }
 
     private static String indexKey(UUID postId) {
-        return "comment:root-page:v4:" + postId + ":keys";
+        return "comment:root-page:v5:" + postId + ":keys";
     }
 
     private static String legacyPageKey(UUID postId, int size) {

@@ -33,6 +33,8 @@ public interface DiscussPostMapper {
 
     List<DiscussPost> selectDiscussPostsByIds(@Param("postIds") List<UUID> postIds);
 
+    List<DiscussPost> selectDiscussPostsByIdsAllowDeleted(@Param("postIds") List<UUID> postIds);
+
     List<DiscussPost> selectRecentVisiblePostsByAuthorIds(@Param("authorIds") List<UUID> authorIds, @Param("limit") int limit);
 
     List<DiscussPost> selectRecentVisiblePostsByAuthorIdsBefore(

@@ -6,6 +6,7 @@ import com.nowcoder.community.social.contracts.event.SocialContractEventCodec;
 import org.springframework.stereotype.Service;
 
 import java.util.Objects;
+import java.util.concurrent.CompletableFuture;
 
 @Service
 public class SocialEventDispatchApplicationService {
@@ -28,13 +29,19 @@ public class SocialEventDispatchApplicationService {
                         event.occurredAt(),
                         event.version()
                 ),
-                dispatcher::dispatch
+                dispatcher::dispatch,
+                dispatcher::dispatchAsync
         );
     }
 
     public void dispatch(DispatchSocialEventCommand command) {
         Objects.requireNonNull(command, "command must not be null");
         dispatchSupport.dispatch(command.eventKey(), command.payloadJson());
+    }
+
+    public CompletableFuture<Void> dispatchAsync(DispatchSocialEventCommand command) {
+        Objects.requireNonNull(command, "command must not be null");
+        return dispatchSupport.dispatchAsync(command.eventKey(), command.payloadJson());
     }
 
     public record DispatchSocialEventCommand(String eventKey, String payloadJson) {

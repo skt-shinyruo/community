@@ -9,6 +9,7 @@ import com.nowcoder.community.search.domain.model.PostSearchQuery;
 import com.nowcoder.community.search.domain.repository.PostSearchRepository;
 import com.nowcoder.community.search.infrastructure.persistence.dataobject.EsPostDocument;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.data.elasticsearch.ResourceNotFoundException;
 import org.springframework.data.domain.PageRequest;
 import org.springframework.data.domain.Sort;
 import org.springframework.data.elasticsearch.client.elc.NativeQuery;
@@ -49,6 +50,17 @@ public class ElasticsearchPostSearchRepository implements PostSearchRepository {
                     && (ctx._source.scoreVersion == null
                         || params.scoreVersion > ctx._source.scoreVersion)) {
                 ctx._source.score = params.document.score;
+                ctx._source.scoreVersion = params.scoreVersion;
+            } else {
+                ctx.op = 'noop';
+            }
+            """;
+    private static final String MONOTONIC_SCORE_SCRIPT = """
+            if (ctx._source.aggregateVersion != null
+                    && params.aggregateVersion == ctx._source.aggregateVersion
+                    && (ctx._source.scoreVersion == null
+                        || params.scoreVersion > ctx._source.scoreVersion)) {
+                ctx._source.score = params.score;
                 ctx._source.scoreVersion = params.scoreVersion;
             } else {
                 ctx.op = 'noop';
@@ -106,6 +118,24 @@ public class ElasticsearchPostSearchRepository implements PostSearchRepository {
             return;
         }
         save(PostSearchDocument.tombstone(postId, aggregateVersion));
+    }
+
+    @Override
+    public void updateScore(UUID postId, long aggregateVersion, long scoreVersion, double score) {
+        if (postId == null) {
+            return;
+        }
+        // Resolve before the alias write: if publication races this write, either the captured
+        // rebuild target or the already-switched alias receives the projection.
+        Optional<String> rebuildTarget = reindexTargetRegistry == null
+                ? Optional.empty()
+                : reindexTargetRegistry.currentIndex();
+        UpdateQuery update = scoreUpdate(postId, aggregateVersion, scoreVersion, score);
+        updateScoreInIndex(update, IndexCoordinates.of(EsPostDocument.INDEX_ALIAS));
+        rebuildTarget
+                .filter(StringUtils::hasText)
+                .filter(indexName -> !EsPostDocument.INDEX_ALIAS.equals(indexName))
+                .ifPresent(indexName -> updateScoreInIndex(update, IndexCoordinates.of(indexName)));
     }
 
     @Override
@@ -230,6 +260,27 @@ public class ElasticsearchPostSearchRepository implements PostSearchRepository {
         if (update != null) {
             operations.update(update, index);
         }
+    }
+
+    private void updateScoreInIndex(UpdateQuery update, IndexCoordinates index) {
+        try {
+            operations.update(update, index);
+        } catch (ResourceNotFoundException missingDocument) {
+            // A score event must never create a partial document; missing means the post is not indexed.
+        }
+    }
+
+    private UpdateQuery scoreUpdate(UUID postId, long aggregateVersion, long scoreVersion, double score) {
+        return UpdateQuery.builder(postId.toString())
+                .withScript(MONOTONIC_SCORE_SCRIPT)
+                .withLang("painless")
+                .withParams(Map.of(
+                        "aggregateVersion", aggregateVersion,
+                        "scoreVersion", scoreVersion,
+                        "score", score
+                ))
+                .withRetryOnConflict(VERSION_CONFLICT_RETRIES)
+                .build();
     }
 
     private UpdateQuery monotonicUpdate(PostSearchDocument post) {

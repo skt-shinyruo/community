@@ -167,7 +167,8 @@ export function useConversationDetailWorkflow({ conversationId: conversationIdSo
       hasMoreHistory.value = Boolean(response?.hasMore && nextBeforeSeq.value != null)
 
       // 已读按连续水位上报：HTTP 历史页为锚，乱序实时帧只在连续覆盖时推进。
-      await readMarker.anchorAndReport(context.conversationId, historyFlow.waterline, items.value)
+      // 上报不阻塞历史加载完成与滚动；marker 内部按会话合并 in-flight 请求。
+      void readMarker.anchorAndReport(context.conversationId, historyFlow.waterline, items.value)
       if (isCurrentRequest(token, context)) scrollToBottom(context.scope)
     } catch (cause) {
       if (isCurrentRequest(token, context)) error.value = cause?.message || '加载失败'
@@ -365,8 +366,10 @@ export function useConversationDetailWorkflow({ conversationId: conversationIdSo
     const isNewTail = mergedItems.length > previousLength && nextMaxSeq > previousMaxSeq
     if (isNewTail) scrollToBottom(context.scope)
 
-    // 已读按连续水位上报：乱序帧不提前标读缺口之后的消息。
-    if (sameOpaqueId(message.toId, context.meId)) await readMarker.advanceAndReport(context.conversationId, mergedItems)
+    // 已读按连续水位上报：乱序帧不提前标读缺口之后的消息，且不阻塞实时帧处理。
+    if (sameOpaqueId(message.toId, context.meId)) {
+      void readMarker.advanceAndReport(context.conversationId, mergedItems)
+    }
   }
 
   function handleSendCommitted(message) {

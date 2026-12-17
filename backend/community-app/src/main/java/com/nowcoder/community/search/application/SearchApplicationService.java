@@ -70,6 +70,19 @@ public class SearchApplicationService {
         postSearchRepository.save(toDocument(command));
     }
 
+    public void updatePostScore(UpdateIndexedPostScoreCommand command) {
+        Objects.requireNonNull(command, "command must not be null");
+        if (command.postId() == null) {
+            return;
+        }
+        postSearchRepository.updateScore(
+                command.postId(),
+                command.aggregateVersion(),
+                command.scoreVersion(),
+                command.score()
+        );
+    }
+
     public void deletePost(DeleteIndexedPostCommand command) {
         Objects.requireNonNull(command, "command must not be null");
         if (command.postId() == null) {
@@ -123,6 +136,18 @@ public class SearchApplicationService {
         public DeleteIndexedPostCommand {
             if (aggregateVersion <= 0L) {
                 throw new IllegalArgumentException("post projection aggregateVersion must be positive");
+            }
+        }
+    }
+
+    public record UpdateIndexedPostScoreCommand(UUID postId, long aggregateVersion, long scoreVersion, double score) {
+
+        public UpdateIndexedPostScoreCommand {
+            if (aggregateVersion <= 0L) {
+                throw new IllegalArgumentException("post projection aggregateVersion must be positive");
+            }
+            if (scoreVersion <= 0L) {
+                throw new IllegalArgumentException("post projection scoreVersion must be positive");
             }
         }
     }

@@ -43,6 +43,56 @@
             flush_revision = greatest(flush_revision, values(flush_revision))
     </insert>
 
+    <insert id="upsertCounterSnapshots">
+        insert into post_counter_snapshot(
+            post_id,
+            view_count,
+            like_count,
+            comment_count,
+            bookmark_count,
+            flush_revision
+        )
+        values
+        <foreach collection="rows" item="row" separator=",">
+            (
+                #{row.postId, jdbcType=BINARY},
+                #{row.viewCount},
+                #{row.likeCount},
+                #{row.commentCount},
+                #{row.bookmarkCount},
+                #{row.revision}
+            )
+        </foreach>
+        on duplicate key update
+            view_count = case when values(flush_revision) > flush_revision then values(view_count) else view_count end,
+            like_count = case when values(flush_revision) > flush_revision then values(like_count) else like_count end,
+            comment_count = case when values(flush_revision) > flush_revision then values(comment_count) else comment_count end,
+            bookmark_count = case when values(flush_revision) > flush_revision then values(bookmark_count) else bookmark_count end,
+            flush_revision = greatest(flush_revision, values(flush_revision))
+    </insert>
+
+    <insert id="upsertScoreSnapshots">
+        insert into post_score_snapshot(
+            post_id,
+            score,
+            rank_version,
+            flush_revision
+        )
+        values
+        <foreach collection="rows" item="row" separator=",">
+            (
+                #{row.postId, jdbcType=BINARY},
+                #{row.score},
+                #{rankVersion},
+                #{row.revision}
+            )
+        </foreach>
+        on duplicate key update
+            score = case when values(flush_revision) > flush_revision then values(score) else score end,
+            rank_version = case when values(flush_revision) > flush_revision then values(rank_version) else rank_version end,
+            flush_revision = greatest(flush_revision, values(flush_revision))
+    </insert>
+
     <insert id="upsertScoreSnapshot">
         insert into post_score_snapshot(
             post_id,

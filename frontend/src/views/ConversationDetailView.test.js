@@ -234,6 +234,57 @@ describe('ConversationDetailView', () => {
     expect(markImConversationRead).toHaveBeenLastCalledWith(conversationId, 3)
   })
 
+  it('finishes history loading and scrolls before the read receipt resolves', async () => {
+    const conversationId = '11111111-1111-7111-8111-111111111111_22222222-2222-7222-8222-222222222222'
+    /** @type {((value: unknown) => void) | undefined} */
+    let resolveRead
+    markImConversationRead.mockImplementationOnce(() => new Promise((resolve) => { resolveRead = resolve }))
+    const wrapper = mountView(conversationId)
+    const chatArea = wrapper.get('.chat-area').element
+    Object.defineProperty(chatArea, 'scrollHeight', { configurable: true, value: 640 })
+
+    await flushPromises()
+
+    expect(markImConversationRead).toHaveBeenCalledWith(conversationId, 8)
+    expect(wrapper.text()).toContain('第一条消息')
+    expect(wrapper.get('.chat-header-actions button').attributes('disabled')).toBeUndefined()
+    expect(chatArea.scrollTop).toBe(640)
+
+    if (resolveRead) resolveRead({})
+    await flushPromises()
+  })
+
+  it('handles realtime frames while a previous read receipt is still in flight', async () => {
+    const conversationId = '11111111-1111-7111-8111-111111111111_22222222-2222-7222-8222-222222222222'
+    /** @type {((value: unknown) => void) | undefined} */
+    let resolveRead
+    markImConversationRead.mockImplementationOnce(() => new Promise((resolve) => { resolveRead = resolve }))
+    const wrapper = mountView(conversationId)
+    await flushPromises()
+    expect(markImConversationRead).toHaveBeenCalledTimes(1)
+    expect(markImConversationRead).toHaveBeenLastCalledWith(conversationId, 8)
+
+    await expect(listeners.privateMessage({
+      conversationId,
+      messageId: '99999999-9999-7999-8999-999999999999',
+      seq: 9,
+      fromUserId: '22222222-2222-7222-8222-222222222222',
+      toUserId: '11111111-1111-7111-8111-111111111111',
+      content: '在途已读期间到达的实时帧',
+      clientMsgId: 'client-live-while-reading',
+      createdAtEpochMs: 1774060187920
+    })).resolves.toBeUndefined()
+    await flushPromises()
+
+    expect(wrapper.text()).toContain('在途已读期间到达的实时帧')
+    expect(markImConversationRead).toHaveBeenCalledTimes(1)
+
+    if (resolveRead) resolveRead({})
+    await flushPromises()
+    expect(markImConversationRead).toHaveBeenCalledTimes(2)
+    expect(markImConversationRead).toHaveBeenLastCalledWith(conversationId, 9)
+  })
+
   it('keeps a successful history load usable when marking it read fails', async () => {
     const conversationId = '11111111-1111-7111-8111-111111111111_22222222-2222-7222-8222-222222222222'
     markImConversationRead.mockRejectedValueOnce(new Error('标记已读失败'))

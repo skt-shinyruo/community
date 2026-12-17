@@ -139,6 +139,37 @@ public class MyBatisPostContentRepository implements PostContentRepository {
     }
 
     @Override
+    public List<DiscussPost> listPostsByIdsAllowDeleted(List<UUID> postIds) {
+        if (postIds == null || postIds.isEmpty()) {
+            return List.of();
+        }
+        LinkedHashMap<UUID, Boolean> orderedIds = new LinkedHashMap<>();
+        for (UUID rawId : postIds) {
+            if (rawId == null) continue;
+            orderedIds.putIfAbsent(rawId, Boolean.TRUE);
+            if (orderedIds.size() >= 200) break;
+        }
+        if (orderedIds.isEmpty()) {
+            return List.of();
+        }
+        List<DiscussPost> rows = discussPostMapper.selectDiscussPostsByIdsAllowDeleted(
+                List.copyOf(orderedIds.keySet()));
+        if (rows == null || rows.isEmpty()) {
+            return List.of();
+        }
+        Map<UUID, DiscussPost> byId = new LinkedHashMap<>();
+        for (DiscussPost post : rows) {
+            if (post != null && post.getId() != null) {
+                byId.putIfAbsent(post.getId(), post);
+            }
+        }
+        return orderedIds.keySet().stream()
+                .map(byId::get)
+                .filter(Objects::nonNull)
+                .toList();
+    }
+
+    @Override
     public List<DiscussPost> listRecentVisiblePostsByAuthorIds(List<UUID> authorIds, int limit) {
         List<UUID> boundedAuthorIds = sanitizeAuthorIds(authorIds);
         if (boundedAuthorIds.isEmpty()) {
@@ -257,14 +288,20 @@ public class MyBatisPostContentRepository implements PostContentRepository {
 
     @Override
     public long incrementActiveCommentCount(UUID postId, int delta) {
+        ActiveCommentCountUpdate update = adjustActiveCommentCount(postId, delta);
+        return update == null ? 0L : update.aggregateVersion();
+    }
+
+    @Override
+    public ActiveCommentCountUpdate adjustActiveCommentCount(UUID postId, int delta) {
         if (discussPostMapper.incrementActiveCommentCount(postId, delta) != 1) {
-            return 0L;
+            return null;
         }
         DiscussPost updated = discussPostMapper.selectDiscussPostById(postId);
         if (updated == null || updated.isDeleted() || updated.getAggregateVersion() <= 0L) {
             throw new IllegalStateException("active post mutation did not expose its aggregate version: postId=" + postId);
         }
-        return updated.getAggregateVersion();
+        return new ActiveCommentCountUpdate(updated.getAggregateVersion(), updated.getCategoryId());
     }
 
     @Override

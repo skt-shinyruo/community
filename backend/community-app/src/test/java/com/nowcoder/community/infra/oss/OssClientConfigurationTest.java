@@ -83,25 +83,28 @@ class OssClientConfigurationTest {
     }
 
     @Test
-    void serviceTokenShouldReadTheInjectedClockForEveryToken() {
+    void serviceTokenShouldReuseCachedTokenUntilRefreshWindow() {
         tokenContextRunner().run(context -> {
             assertThat(context).hasNotFailed();
             OssServiceTokenProvider provider = context.getBean(OssServiceTokenProvider.class);
             MutableClock clock = context.getBean(MutableClock.class);
 
             String firstToken = provider.tokenValue();
+            clock.advance(Duration.ofMinutes(3));
+            String cachedToken = provider.tokenValue();
+            clock.advance(Duration.ofSeconds(30).plusSeconds(1));
+            String refreshedToken = provider.tokenValue();
             Instant firstIssuedAt = JwtCodecs.serviceTokenDecoder(
                     validJwtProperties(), "community-auth", "community-oss"
             ).decode(firstToken).getIssuedAt();
-            clock.advance(Duration.ofMinutes(1));
-            String secondToken = provider.tokenValue();
-            Instant secondIssuedAt = JwtCodecs.serviceTokenDecoder(
+            Instant refreshedIssuedAt = JwtCodecs.serviceTokenDecoder(
                     validJwtProperties(), "community-auth", "community-oss"
-            ).decode(secondToken).getIssuedAt();
+            ).decode(refreshedToken).getIssuedAt();
 
-            assertThat(secondToken).isNotEqualTo(firstToken);
+            assertThat(cachedToken).isEqualTo(firstToken);
+            assertThat(refreshedToken).isNotEqualTo(firstToken);
             assertThat(firstIssuedAt).isEqualTo(INITIAL_NOW);
-            assertThat(secondIssuedAt).isEqualTo(INITIAL_NOW.plus(Duration.ofMinutes(1)));
+            assertThat(refreshedIssuedAt).isEqualTo(INITIAL_NOW.plus(Duration.ofMinutes(3)).plusSeconds(31));
         });
     }
 

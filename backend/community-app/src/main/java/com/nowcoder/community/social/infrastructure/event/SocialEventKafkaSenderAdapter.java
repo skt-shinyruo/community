@@ -7,6 +7,8 @@ import org.springframework.beans.factory.annotation.Value;
 import org.springframework.kafka.core.KafkaTemplate;
 import org.springframework.stereotype.Component;
 
+import java.util.concurrent.CompletableFuture;
+
 @Component
 public class SocialEventKafkaSenderAdapter implements SocialIntegrationEventDispatcher {
 
@@ -24,5 +26,11 @@ public class SocialEventKafkaSenderAdapter implements SocialIntegrationEventDisp
     @Override
     public void dispatch(String eventKey, SocialContractEvent event) {
         TraceKafkaSender.sendSync(kafkaTemplate, kafkaTopic, eventKey, event, "social event kafka publish failed");
+    }
+
+    @Override
+    public CompletableFuture<Void> dispatchAsync(String eventKey, SocialContractEvent event) {
+        return TraceKafkaSender.sendAsync(
+                kafkaTemplate, kafkaTopic, eventKey, event, "social event kafka publish failed");
     }
 }

@@ -1,9 +1,11 @@
 package com.nowcoder.community.content.infrastructure.persistence.mapper;
 
 import com.nowcoder.community.content.domain.model.PostCounterSnapshot;
+import com.nowcoder.community.content.infrastructure.persistence.dataobject.PostCounterSnapshotDataObject;
 import org.apache.ibatis.annotations.Mapper;
 import org.apache.ibatis.annotations.Param;
 
+import java.util.List;
 import java.util.UUID;
 
 @Mapper
@@ -25,5 +27,12 @@ public interface PostCounterSnapshotMapper {
             @Param("score") double score,
             @Param("rankVersion") String rankVersion,
             @Param("revision") long revision
+    );
+
+    int upsertCounterSnapshots(@Param("rows") List<PostCounterSnapshotDataObject> rows);
+
+    int upsertScoreSnapshots(
+            @Param("rows") List<PostCounterSnapshotDataObject> rows,
+            @Param("rankVersion") String rankVersion
     );
 }

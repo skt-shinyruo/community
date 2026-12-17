@@ -9,6 +9,7 @@ import org.mockito.ArgumentCaptor;
 import org.springframework.boot.test.context.runner.ApplicationContextRunner;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.context.annotation.Import;
+import org.springframework.data.elasticsearch.ResourceNotFoundException;
 import org.springframework.data.elasticsearch.client.elc.NativeQuery;
 import org.springframework.data.elasticsearch.core.ElasticsearchOperations;
 import org.springframework.data.elasticsearch.core.SearchHits;
@@ -28,6 +29,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
@@ -160,6 +162,106 @@ class ElasticsearchPostSearchRepositoryTest {
                 .containsExactly(uuid(105).toString(), uuid(106).toString());
         assertThat(updatesCaptor.getValue())
                 .allSatisfy(update -> assertThat(update.getScript()).contains("aggregateVersion"));
+    }
+
+    @Test
+    void updateScoreShouldUsePartialMonotonicScriptWithoutUpsert() {
+        ElasticsearchOperations operations = mock(ElasticsearchOperations.class);
+        ElasticsearchPostSearchRepository repository = new ElasticsearchPostSearchRepository(operations);
+        UUID postId = uuid(107);
+
+        repository.updateScore(postId, 7L, 4L, 19.5);
+
+        ArgumentCaptor<UpdateQuery> queryCaptor = ArgumentCaptor.forClass(UpdateQuery.class);
+        ArgumentCaptor<IndexCoordinates> indexCaptor = ArgumentCaptor.forClass(IndexCoordinates.class);
+        verify(operations).update(queryCaptor.capture(), indexCaptor.capture());
+
+        UpdateQuery update = queryCaptor.getValue();
+        assertThat(update.getId()).isEqualTo(postId.toString());
+        assertThat(indexCaptor.getValue().getIndexNames()).containsExactly(EsPostDocument.INDEX_ALIAS);
+        assertThat(update.getParams())
+                .containsEntry("aggregateVersion", 7L)
+                .containsEntry("scoreVersion", 4L)
+                .containsEntry("score", 19.5);
+        assertThat(update.getScript())
+                .contains("ctx._source.aggregateVersion != null")
+                .contains("params.aggregateVersion == ctx._source.aggregateVersion")
+                .contains("params.scoreVersion > ctx._source.scoreVersion")
+                .contains("ctx._source.score = params.score")
+                .contains("ctx._source.scoreVersion = params.scoreVersion")
+                .contains("ctx.op = 'noop'");
+        assertThat(update.getScript())
+                .doesNotContain("ctx.op == 'create'")
+                .doesNotContain("ctx._source.clear()")
+                .doesNotContain("title")
+                .doesNotContain("content")
+                .doesNotContain("tags");
+        assertThat(update.getUpsert()).isNull();
+        assertThat(update.getScriptedUpsert()).isNotEqualTo(Boolean.TRUE);
+        assertThat(update.getDocAsUpsert()).isNotEqualTo(Boolean.TRUE);
+        assertThat(update.getLang()).isEqualTo("painless");
+        assertThat(update.getRetryOnConflict()).isEqualTo(5);
+    }
+
+    @Test
+    void updateScoreShouldWriteTheAliasAndTheCapturedRebuildTarget() {
+        ElasticsearchOperations operations = mock(ElasticsearchOperations.class);
+        SearchReindexTargetRegistry targetRegistry = mock(SearchReindexTargetRegistry.class);
+        when(targetRegistry.currentIndex()).thenReturn(Optional.of("community_posts_v20260803010101"));
+        ElasticsearchPostSearchRepository repository = new ElasticsearchPostSearchRepository(
+                operations, targetRegistry
+        );
+
+        repository.updateScore(uuid(108), 4L, 2L, 5.0);
+
+        ArgumentCaptor<IndexCoordinates> indexCaptor = ArgumentCaptor.forClass(IndexCoordinates.class);
+        verify(operations, times(2)).update(any(UpdateQuery.class), indexCaptor.capture());
+        assertThat(indexCaptor.getAllValues())
+                .extracting(coordinates -> List.of(coordinates.getIndexNames()))
+                .containsExactly(
+                        List.of(EsPostDocument.INDEX_ALIAS),
+                        List.of("community_posts_v20260803010101")
+                );
+    }
+
+    @Test
+    void updateScoreShouldFailBeforeWritingWhenTheRebuildRegistryCannotBeRead() {
+        ElasticsearchOperations operations = mock(ElasticsearchOperations.class);
+        SearchReindexTargetRegistry targetRegistry = mock(SearchReindexTargetRegistry.class);
+        IllegalStateException failure = new IllegalStateException("redis unavailable");
+        when(targetRegistry.currentIndex()).thenThrow(failure);
+        ElasticsearchPostSearchRepository repository = new ElasticsearchPostSearchRepository(
+                operations, targetRegistry
+        );
+
+        assertThatThrownBy(() -> repository.updateScore(uuid(109), 4L, 2L, 5.0))
+                .isSameAs(failure);
+        verifyNoInteractions(operations);
+    }
+
+    @Test
+    void updateScoreShouldSkipMissingDocumentAndContinueWithRebuildTarget() {
+        ElasticsearchOperations operations = mock(ElasticsearchOperations.class);
+        SearchReindexTargetRegistry targetRegistry = mock(SearchReindexTargetRegistry.class);
+        String target = "community_posts_v20260803010101";
+        when(targetRegistry.currentIndex()).thenReturn(Optional.of(target));
+        doThrow(new ResourceNotFoundException("[post]: document missing"))
+                .when(operations)
+                .update(any(UpdateQuery.class), eq(IndexCoordinates.of(EsPostDocument.INDEX_ALIAS)));
+        ElasticsearchPostSearchRepository repository = new ElasticsearchPostSearchRepository(
+                operations, targetRegistry
+        );
+
+        repository.updateScore(uuid(110), 4L, 2L, 5.0);
+
+        ArgumentCaptor<IndexCoordinates> indexCaptor = ArgumentCaptor.forClass(IndexCoordinates.class);
+        verify(operations, times(2)).update(any(UpdateQuery.class), indexCaptor.capture());
+        assertThat(indexCaptor.getAllValues())
+                .extracting(coordinates -> List.of(coordinates.getIndexNames()))
+                .containsExactly(
+                        List.of(EsPostDocument.INDEX_ALIAS),
+                        List.of(target)
+                );
     }
 
     @Test

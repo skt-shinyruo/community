@@ -20,6 +20,8 @@ import org.springframework.stereotype.Component;
 
 import java.time.Clock;
 import java.time.Instant;
+import java.util.ArrayList;
+import java.util.List;
 import java.util.Objects;
 import java.util.UUID;
 
@@ -139,19 +141,50 @@ public class OutboxContentEventPublisher implements ContentEventPublisher, Moder
 
     @Override
     public void publishCommentDeleted(CommentPayload payload) {
-        UUID commentId = payload == null ? null : payload.commentId();
-        if (commentId == null) {
+        ContentTypedEvent.CommentDeleted event = commentDeletedEvent(payload);
+        if (event == null) {
             return;
         }
+        publish(event, event.aggregateId().toString());
+    }
+
+    @Override
+    public void publishCommentsDeleted(List<CommentPayload> payloads) {
+        if (payloads == null || payloads.isEmpty()) {
+            return;
+        }
+        List<JdbcOutboxEventStore.OutboxEventDraft> drafts = new ArrayList<>(payloads.size());
+        for (CommentPayload payload : payloads) {
+            ContentTypedEvent.CommentDeleted event = commentDeletedEvent(payload);
+            if (event == null) {
+                continue;
+            }
+            drafts.add(new JdbcOutboxEventStore.OutboxEventDraft(
+                    event.eventId(),
+                    topic,
+                    event.aggregateId().toString(),
+                    serialize(event)
+            ));
+        }
+        if (!drafts.isEmpty()) {
+            store.enqueueBatch(drafts);
+        }
+    }
+
+    private ContentTypedEvent.CommentDeleted commentDeletedEvent(CommentPayload payload) {
+        UUID commentId = payload == null ? null : payload.commentId();
+        if (commentId == null) {
+            return null;
+        }
         Instant occurredAt = requiredOccurredAt(ContentEventTypes.COMMENT_DELETED, payload.createTime());
-        publish(new ContentTypedEvent.CommentDeleted(
+        return new ContentTypedEvent.CommentDeleted(
                 "content:CommentDeleted:" + commentId,
                 commentId,
                 "comment",
                 occurredAt,
                 positiveVersion(occurredAt),
                 payload
-        ), commentId.toString());
+        );
     }
 
     @Override
@@ -198,14 +231,16 @@ public class OutboxContentEventPublisher implements ContentEventPublisher, Moder
     }
 
     private void publish(ContentTypedEvent event, String key) {
-        String payloadJson;
+        store.enqueue(event.eventId(), topic, key, serialize(event));
+    }
+
+    private String serialize(ContentTypedEvent event) {
         try {
-            payloadJson = contractEventCodec.serialize(event);
+            return contractEventCodec.serialize(event);
         } catch (JsonCodecException e) {
             throw new IllegalStateException(
                     "content event outbox payload serialization failed: " + event.getClass().getSimpleName(), e);
         }
-        store.enqueue(event.eventId(), topic, key, payloadJson);
     }
 
     private Instant requiredOccurredAt(String type, Instant occurredAt) {

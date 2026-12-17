@@ -7,6 +7,8 @@ import org.springframework.beans.factory.annotation.Value;
 import org.springframework.kafka.core.KafkaTemplate;
 import org.springframework.stereotype.Component;
 
+import java.util.concurrent.CompletableFuture;
+
 @Component
 public class ContentEventKafkaSenderAdapter implements ContentIntegrationEventDispatcher {
 
@@ -24,5 +26,11 @@ public class ContentEventKafkaSenderAdapter implements ContentIntegrationEventDi
     @Override
     public void dispatch(String eventKey, ContentContractEvent event) {
         TraceKafkaSender.sendSync(kafkaTemplate, kafkaTopic, eventKey, event, "content event kafka publish failed");
+    }
+
+    @Override
+    public CompletableFuture<Void> dispatchAsync(String eventKey, ContentContractEvent event) {
+        return TraceKafkaSender.sendAsync(
+                kafkaTemplate, kafkaTopic, eventKey, event, "content event kafka publish failed");
     }
 }

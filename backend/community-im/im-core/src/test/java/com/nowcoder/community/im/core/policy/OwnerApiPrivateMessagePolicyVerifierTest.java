@@ -21,7 +21,11 @@ import java.io.ByteArrayOutputStream;
 import java.io.IOException;
 import java.io.OutputStream;
 import java.net.URI;
+import java.time.Clock;
 import java.time.Duration;
+import java.time.Instant;
+import java.time.ZoneId;
+import java.time.ZoneOffset;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.HashMap;
@@ -80,6 +84,36 @@ class OwnerApiPrivateMessagePolicyVerifierTest {
                 .containsEntry("typ", JwtCodecs.SERVICE_TOKEN_TYPE);
         assertThat(serviceToken.getAudience()).containsExactly("community-app");
         assertThat(serviceToken.getClaimAsString("scope")).isEqualTo("im.realtime.internal");
+    }
+
+    @Test
+    void verifyShouldReuseInternalBearerTokenUntilRefreshWindow() {
+        MutableClock clock = new MutableClock(Instant.parse("2026-01-01T00:00:00Z"));
+        RecordingRequestFactory requestFactory = new RecordingRequestFactory(
+                """
+                        {"allowed":true,"code":0,"reasonCode":"allowed","message":"","decidedAtEpochMs":3}
+                        """
+        );
+        OwnerApiPrivateMessagePolicyVerifier verifier = new OwnerApiPrivateMessagePolicyVerifier(
+                RestClient.builder()
+                        .baseUrl("http://community-app")
+                        .requestFactory(requestFactory)
+                        .build(),
+                properties(Duration.ZERO),
+                jwtProperties(),
+                clock
+        );
+
+        assertThat(verifier.verify(uuid(1), uuid(2)).allowed()).isTrue();
+        assertThat(verifier.verify(uuid(1), uuid(3)).allowed()).isTrue();
+        String firstAuthorization = requestFactory.requests().get(0).headers().getFirst(HttpHeaders.AUTHORIZATION);
+        String cachedAuthorization = requestFactory.requests().get(1).headers().getFirst(HttpHeaders.AUTHORIZATION);
+        assertThat(cachedAuthorization).isEqualTo(firstAuthorization);
+
+        clock.advance(Duration.ofMinutes(4).plusSeconds(31));
+        assertThat(verifier.verify(uuid(1), uuid(4)).allowed()).isTrue();
+        String refreshedAuthorization = requestFactory.requests().get(2).headers().getFirst(HttpHeaders.AUTHORIZATION);
+        assertThat(refreshedAuthorization).isNotEqualTo(firstAuthorization);
     }
 
     @Test
@@ -143,6 +177,34 @@ class OwnerApiPrivateMessagePolicyVerifierTest {
 
     private static UUID uuid(long suffix) {
         return UUID.fromString("00000000-0000-7000-8000-" + String.format("%012x", suffix));
+    }
+
+    private static final class MutableClock extends Clock {
+
+        private Instant instant;
+
+        private MutableClock(Instant instant) {
+            this.instant = instant;
+        }
+
+        void advance(Duration duration) {
+            instant = instant.plus(duration);
+        }
+
+        @Override
+        public ZoneId getZone() {
+            return ZoneOffset.UTC;
+        }
+
+        @Override
+        public Clock withZone(ZoneId zone) {
+            return Clock.fixed(instant, zone);
+        }
+
+        @Override
+        public Instant instant() {
+            return instant;
+        }
     }
 
     private record RecordedRequest(URI uri, HttpHeaders headers) {

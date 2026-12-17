@@ -10,6 +10,7 @@ import org.springframework.util.StringUtils;
 
 import java.util.Objects;
 import java.util.UUID;
+import java.util.concurrent.CompletableFuture;
 
 @Service
 public class ImPolicyEventDispatchApplicationService {
@@ -33,6 +34,23 @@ public class ImPolicyEventDispatchApplicationService {
     }
 
     public void dispatch(DispatchImPolicyEventCommand command) {
+        ResolvedPolicyEvent resolved = resolve(command);
+        if (resolved.policy() != null) {
+            dispatcher.dispatchUserMessagingPolicyChanged(resolved.eventKey(), resolved.policy());
+            return;
+        }
+        dispatcher.dispatchUserBlockRelationChanged(resolved.eventKey(), resolved.block());
+    }
+
+    public CompletableFuture<Void> dispatchAsync(DispatchImPolicyEventCommand command) {
+        ResolvedPolicyEvent resolved = resolve(command);
+        CompletableFuture<Void> future = resolved.policy() != null
+                ? dispatcher.dispatchUserMessagingPolicyChangedAsync(resolved.eventKey(), resolved.policy())
+                : dispatcher.dispatchUserBlockRelationChangedAsync(resolved.eventKey(), resolved.block());
+        return Objects.requireNonNull(future, "im policy async dispatcher returned null future");
+    }
+
+    private ResolvedPolicyEvent resolve(DispatchImPolicyEventCommand command) {
         Objects.requireNonNull(command, "command must not be null");
         if (!StringUtils.hasText(command.outboxEventId())) {
             throw new IllegalArgumentException("im policy outbox event id is blank");
@@ -50,17 +68,15 @@ public class ImPolicyEventDispatchApplicationService {
 
         String kind = text(payload, "kind");
         if ("USER_POLICY".equals(kind)) {
-            publishModerationState(command.outboxEventId(), payload);
-            return;
+            return moderationState(command.outboxEventId(), payload);
         }
         if ("BLOCK".equals(kind)) {
-            publishBlockState(command.outboxEventId(), payload);
-            return;
+            return blockState(command.outboxEventId(), payload);
         }
         throw new IllegalArgumentException("im policy outbox payload kind is unsupported: " + kind);
     }
 
-    private void publishModerationState(String eventId, JsonNode payload) {
+    private ResolvedPolicyEvent moderationState(String eventId, JsonNode payload) {
         UUID userId = uuid(payload, "primaryUserId");
         if (userId == null) {
             throw malformed("USER_POLICY", "primaryUserId");
@@ -79,10 +95,10 @@ public class ImPolicyEventDispatchApplicationService {
                 occurredAtEpochMillis,
                 version
         );
-        dispatcher.dispatchUserMessagingPolicyChanged(userId.toString(), changed);
+        return new ResolvedPolicyEvent(userId.toString(), changed, null);
     }
 
-    private void publishBlockState(String eventId, JsonNode payload) {
+    private ResolvedPolicyEvent blockState(String eventId, JsonNode payload) {
         UUID blockerUserId = uuid(payload, "primaryUserId");
         UUID blockedUserId = uuid(payload, "secondaryUserId");
         if (blockerUserId == null || blockedUserId == null) {
@@ -98,7 +114,7 @@ public class ImPolicyEventDispatchApplicationService {
                 occurredAtEpochMillis,
                 version
         );
-        dispatcher.dispatchUserBlockRelationChanged(blockerUserId.toString(), changed);
+        return new ResolvedPolicyEvent(blockerUserId.toString(), null, changed);
     }
 
     private String text(JsonNode node, String fieldName) {
@@ -154,5 +170,12 @@ public class ImPolicyEventDispatchApplicationService {
     private IllegalArgumentException malformed(String kind, String field) {
         return new IllegalArgumentException(
                 "im policy outbox payload malformed " + kind + ": " + field);
+    }
+
+    private record ResolvedPolicyEvent(
+            String eventKey,
+            UserMessagingPolicyChanged policy,
+            UserBlockRelationChanged block
+    ) {
     }
 }

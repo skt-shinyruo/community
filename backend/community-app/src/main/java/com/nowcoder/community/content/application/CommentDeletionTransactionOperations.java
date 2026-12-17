@@ -5,7 +5,6 @@ import com.nowcoder.community.content.contracts.event.CommentPayload;
 import com.nowcoder.community.content.domain.model.CommentDeletion;
 import com.nowcoder.community.content.domain.model.CommentDeletionResult;
 import com.nowcoder.community.content.domain.model.CommentSnapshot;
-import com.nowcoder.community.content.domain.model.DiscussPost;
 import com.nowcoder.community.content.domain.repository.CommentRepository;
 import com.nowcoder.community.content.domain.repository.PostContentRepository;
 import org.springframework.stereotype.Component;
@@ -14,7 +13,9 @@ import org.springframework.transaction.annotation.Transactional;
 
 import java.time.Clock;
 import java.time.Instant;
+import java.util.ArrayList;
 import java.util.Date;
+import java.util.List;
 import java.util.Objects;
 import java.util.UUID;
 
@@ -86,14 +87,16 @@ public class CommentDeletionTransactionOperations {
         if (result == null || !result.changed()) {
             return result == null ? CommentDeletionResult.noOp() : result;
         }
-        long postAggregateVersion = postContentRepository.incrementActiveCommentCount(
+        PostContentRepository.ActiveCommentCountUpdate countUpdate = postContentRepository.adjustActiveCommentCount(
                 postId, -result.deletedCount());
-        if (postAggregateVersion <= 0L) {
+        if (countUpdate == null || countUpdate.aggregateVersion() <= 0L) {
             throw new IllegalStateException("post disappeared while deleting comments");
         }
+        long postAggregateVersion = countUpdate.aggregateVersion();
         Instant occurredAt = deletedTime == null ? clock.instant() : deletedTime.toInstant();
+        List<CommentPayload> payloads = new ArrayList<>(result.deletedComments().size());
         for (CommentSnapshot deleted : result.deletedComments()) {
-            CommentPayload payload = new CommentPayload(
+            payloads.add(new CommentPayload(
                     deleted.id(),
                     postId,
                     deleted.userId(),
@@ -103,13 +106,12 @@ public class CommentDeletionTransactionOperations {
                     null,
                     occurredAt,
                     postAggregateVersion
-            );
-            eventPublisher.publishCommentDeleted(payload);
+            ));
         }
-        DiscussPost post = postContentRepository.getByIdAllowDeleted(postId);
+        eventPublisher.publishCommentsDeleted(List.copyOf(payloads));
         readModelsAfterCommit.commentDeleted(
                 postId,
-                post == null ? null : post.getCategoryId(),
+                countUpdate.boardId(),
                 postAggregateVersion
         );
         return result;

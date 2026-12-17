@@ -224,10 +224,10 @@ public class PasswordResetApplicationService {
 
     private String normalizeResetBaseUrlOrThrow() {
         try {
-            return PasswordResetUrlPolicy.normalizeHttpsBaseUrl(properties.getResetBaseUrl());
+            return PasswordResetUrlPolicy.normalizeBaseUrl(properties.getResetBaseUrl());
         } catch (IllegalArgumentException exception) {
             throw new BusinessException(CommonErrorCode.INTERNAL_ERROR,
-                    "auth.password-reset.reset-base-url 必须配置为安全的 HTTPS URL");
+                    "auth.password-reset.reset-base-url 必须配置为安全的 HTTPS URL（本地回环地址允许 HTTP）");
         }
     }
 

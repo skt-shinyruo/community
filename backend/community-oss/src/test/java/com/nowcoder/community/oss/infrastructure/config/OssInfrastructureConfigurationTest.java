@@ -4,6 +4,7 @@ import org.junit.jupiter.api.Test;
 import org.springframework.boot.context.properties.bind.Bindable;
 import org.springframework.boot.context.properties.bind.Binder;
 import org.springframework.boot.context.properties.source.MapConfigurationPropertySource;
+import software.amazon.awssdk.core.checksums.RequestChecksumCalculation;
 import software.amazon.awssdk.services.s3.S3Client;
 
 import java.time.Duration;
@@ -88,6 +89,16 @@ class OssInfrastructureConfigurationTest {
                     .overrideConfiguration()
                     .apiCallTimeout())
                     .contains(Duration.ofMinutes(20));
+        }
+    }
+
+    @Test
+    void s3ClientShouldNotAddOptionalChecksumTrailersUnsupportedByGarage() {
+        OssProperties.ObjectStoreProperties properties = new OssProperties.ObjectStoreProperties();
+
+        try (S3Client client = new OssInfrastructureConfiguration().s3Client(properties)) {
+            assertThat(client.serviceClientConfiguration().requestChecksumCalculation())
+                    .isEqualTo(RequestChecksumCalculation.WHEN_REQUIRED);
         }
     }
 }

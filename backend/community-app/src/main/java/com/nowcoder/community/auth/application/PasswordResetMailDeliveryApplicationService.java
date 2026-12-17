@@ -59,7 +59,7 @@ public class PasswordResetMailDeliveryApplicationService {
             return DeliveryOutcome.INVALID;
         }
 
-        String baseUrl = PasswordResetUrlPolicy.normalizeHttpsBaseUrl(properties.getResetBaseUrl());
+        String baseUrl = PasswordResetUrlPolicy.normalizeBaseUrl(properties.getResetBaseUrl());
         mailPort.sendPasswordResetMail(
                 command.toEmail().trim(),
                 baseUrl + "/#/auth/password/reset?token=" + material.token(),

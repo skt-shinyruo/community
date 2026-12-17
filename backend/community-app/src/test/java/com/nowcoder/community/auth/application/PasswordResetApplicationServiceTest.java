@@ -180,6 +180,27 @@ class PasswordResetApplicationServiceTest {
     }
 
     @Test
+    void requestResetShouldAcceptLoopbackHttpBaseUrlForLocalDeployment() {
+        properties.setResetBaseUrl("http://localhost:12881");
+        UUID userId = UUID.randomUUID();
+        when(userCredentialQueryApi.findByEmailOrNull("alice@example.com"))
+                .thenReturn(credential(userId, "alice@example.com", 5L));
+
+        PasswordResetRequestResult result = service.requestReset(new RequestPasswordResetCommand(
+                "alice@example.com", "cid", "1234", null
+        ));
+
+        assertThat(result.issued()).isTrue();
+        verify(passwordResetMailDispatcher).dispatch(
+                org.mockito.ArgumentMatchers.any(UUID.class),
+                anyString(),
+                anyString(),
+                eq("alice@example.com"),
+                org.mockito.ArgumentMatchers.any(Instant.class)
+        );
+    }
+
+    @Test
     void requestResetShouldFailAndDeleteTokenWhenDurableDispatchCannotBeStored() {
         UUID userId = uuid(8);
         when(userCredentialQueryApi.findByEmailOrNull("alice@example.com"))

@@ -56,6 +56,25 @@ class PasswordResetMailDeliveryApplicationServiceTest {
     }
 
     @Test
+    void deliverShouldBuildResetLinkWithLoopbackHttpForLocalDeployment() {
+        properties.setResetBaseUrl("http://localhost:12881");
+        tokenDeriver = new PasswordResetTokenDeriver(properties);
+        service = service(properties, tokenDeriver, mailPort);
+        UUID deliveryId = UUID.randomUUID();
+        PasswordResetTokenDeriver.DeliveryMaterial material = tokenDeriver.deriveDelivery(deliveryId);
+
+        assertThat(service.deliver(delivery(
+                deliveryId, material, "alice@example.com", NOW.plusSeconds(600))))
+                .isEqualTo(PasswordResetMailDeliveryApplicationService.DeliveryOutcome.DELIVERED);
+
+        verify(mailPort).sendPasswordResetMail(
+                "alice@example.com",
+                "http://localhost:12881/#/auth/password/reset?token=" + material.token(),
+                material.deliveryReference()
+        );
+    }
+
+    @Test
     void deliverShouldUseThePayloadKeyAcrossASecretRotation() {
         UUID deliveryId = UUID.randomUUID();
         String previousSecret = properties.getIdentifierHmacSecret();

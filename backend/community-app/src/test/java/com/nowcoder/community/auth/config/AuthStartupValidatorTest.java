@@ -364,6 +364,7 @@ class AuthStartupValidatorTest {
     @ParameterizedTest
     @ValueSource(strings = {
             "http://community.example",
+            "http://localhost:12881",
             "//community.example",
             "https://user@community.example",
             "https://community.example/reset?campaign=mail",

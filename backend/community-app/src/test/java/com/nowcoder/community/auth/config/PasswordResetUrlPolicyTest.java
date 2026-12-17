@@ -34,4 +34,37 @@ class PasswordResetUrlPolicyTest {
                     .isInstanceOf(IllegalArgumentException.class);
         }
     }
+
+    @Test
+    void normalizeBaseUrlShouldAllowHttpForLoopbackDevelopmentHosts() {
+        assertThat(PasswordResetUrlPolicy.normalizeBaseUrl("http://localhost:12881/"))
+                .isEqualTo("http://localhost:12881");
+        assertThat(PasswordResetUrlPolicy.normalizeBaseUrl("http://127.0.0.1:12881"))
+                .isEqualTo("http://127.0.0.1:12881");
+        assertThat(PasswordResetUrlPolicy.normalizeBaseUrl("http://[::1]:12881"))
+                .isEqualTo("http://[::1]:12881");
+    }
+
+    @Test
+    void normalizeBaseUrlShouldRejectNonLoopbackHttpAndLoopbackLookalikes() {
+        for (String value : new String[]{
+                "http://community.example",
+                "http://localhost.evil.example",
+                "http://127.0.0.1.evil.example",
+                "http://localhost:0",
+                "http://user@localhost:12881",
+                "http://localhost:12881?next=https://evil.example",
+                "http://localhost:12881#fragment"
+        }) {
+            assertThatThrownBy(() -> PasswordResetUrlPolicy.normalizeBaseUrl(value))
+                    .isInstanceOf(IllegalArgumentException.class);
+        }
+    }
+
+    @Test
+    void normalizeHttpsBaseUrlShouldStillRejectLoopbackHttpInProduction() {
+        assertThatThrownBy(() -> PasswordResetUrlPolicy.normalizeHttpsBaseUrl("http://localhost:12881"))
+                .isInstanceOf(IllegalArgumentException.class)
+                .hasMessage("password reset base URL must be an absolute HTTPS URL");
+    }
 }

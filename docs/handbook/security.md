@@ -71,6 +71,7 @@ JWT 签发仍由 `community-app` 的 auth 模块负责。
 - 新密码由 user owner 的密码策略校验：长度 8 到 `ValidationLimits.PASSWORD_MAX`，UTF-8 编码最多 72 字节，至少包含两类字符，并拒绝 Unicode 首尾空白字符。
 - user owner 只在 token 签发 `securityVersion` 仍匹配时 CAS 改密。成功或 stale CAS 都撤销旧 generation；后签发的新 generation 不会被旧请求清理。旧 cookie 下次续期时因安全版本不匹配而被 auth 拒绝并撤销 family。
 - prod 下 `AuthStartupValidator` 要求找回密码基础配置可用，禁止 reset link 回传和注册验证码回传类 dev-only 行为；OriginGuard 启用且 fail-closed 时必须配置 allowlist。
+- 找回密码 reset link 的 base URL 在生产必须是 HTTPS；本地开发仅 `localhost`、`127.0.0.1`、`[::1]` 回环地址允许 HTTP（生产启动校验仍拒绝任何非 HTTPS URL）。
 
 ## CORS 和 OriginGuard
 

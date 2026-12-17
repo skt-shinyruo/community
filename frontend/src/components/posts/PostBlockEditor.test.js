@@ -162,6 +162,27 @@ describe('PostBlockEditor', () => {
     expect(emitted[0]).toMatchObject({ type: 'paragraph', text: '' })
   })
 
+  it('renders exactly one textarea per text block and marks only code blocks', () => {
+    const wrapper = mount(PostBlockEditor, {
+      props: {
+        modelValue: [
+          { type: 'paragraph', text: 'first' },
+          { type: 'code', text: 'const x = 1', language: 'js' },
+          { type: 'image', assetId: '', caption: '', uploadState: 'idle' }
+        ]
+      }
+    })
+
+    expect(wrapper.findAll('textarea.post-block-editor-textarea')).toHaveLength(2)
+    expect(wrapper.findAll('[data-test="block-text-0"]')).toHaveLength(1)
+    expect(wrapper.findAll('[data-test="block-text-1"]')).toHaveLength(1)
+    expect(wrapper.findAll('.post-block-editor-textarea--code')).toHaveLength(1)
+    expect(wrapper.get('[data-test="block-text-0"]').classes())
+      .not.toContain('post-block-editor-textarea--code')
+    expect(wrapper.get('[data-test="block-text-1"]').classes())
+      .toContain('post-block-editor-textarea--code')
+  })
+
   it('preserves stable client ids when blocks are updated and removed', async () => {
     const wrapper = mount(PostBlockEditor, {
       props: {

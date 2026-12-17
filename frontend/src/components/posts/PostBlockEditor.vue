@@ -9,6 +9,7 @@
           :placeholder="block.type === 'code' ? '代码' : '正文内容...'"
           :rows="block.type === 'code' ? 5 : 4"
           class="post-block-editor-textarea"
+          :class="{ 'post-block-editor-textarea--code': block.type === 'code' }"
           @update:model-value="updateBlock(index, { text: $event })"
         />
         <div v-if="block.type === 'code'" class="post-block-code-header">
@@ -22,16 +23,6 @@
             @update:model-value="updateBlock(index, { language: $event })"
           />
         </div>
-        <UiTextarea
-          :model-value="block.text"
-          :data-test="`block-text-${index}`"
-          :disabled="disabled"
-          :placeholder="block.type === 'code' ? '代码' : '正文内容...'"
-          :rows="block.type === 'code' ? 5 : 4"
-          class="post-block-editor-textarea"
-          :class="{ 'post-block-editor-textarea--code': block.type === 'code' }"
-          @update:model-value="updateBlock(index, { text: $event })"
-        />
         <div class="post-block-editor-actions">
           <UiButton
             variant="ghost"
